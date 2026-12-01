@@ -108,7 +108,7 @@ from app.email_utils import (
     get_verp_info_from_email,
     is_expired_verp_address,
     generate_verp_email,
-    create_transactional_verp_email,
+    commit_transactional_verp_email,
     sl_formataddr,
 )
 from app.email_validation import is_valid_email, normalize_reply_email
@@ -1442,7 +1442,7 @@ Email sent on behalf of alias {alias.email} using mailbox {mailbox.email}""",
     # this notif is considered transactional email
     other_mb_email = other_mb.email
     sl_sendmail(
-        create_transactional_verp_email(other_mb_email, alias_domain),
+        commit_transactional_verp_email(other_mb_email, alias_domain),
         other_mb_email,
         notif,
     )
