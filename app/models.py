@@ -19,7 +19,6 @@ from flanker.addresslib import address
 from flask import url_for
 from flask_login import UserMixin
 from jinja2 import FileSystemLoader, Environment, select_autoescape
-from newrelic import agent
 from sqlalchemy import orm, or_
 from sqlalchemy import text, desc, CheckConstraint, Index, Column
 from sqlalchemy.dialects.postgresql import TSVECTOR
@@ -29,7 +28,7 @@ from sqlalchemy.orm.exc import ObjectDeletedError
 from sqlalchemy.sql import and_
 from sqlalchemy_utils import ArrowType
 
-from app import config, rate_limiter
+from app import config, metrics, rate_limiter
 from app import s3
 from app.constants import JobType
 from app.db import Session
@@ -250,6 +249,8 @@ class AuditLogActionEnum(EnumE):
     disable_mailbox = 17
     enable_mailbox = 18
     change_default_mailbox = 19
+    delete_mailbox = 20
+    verify_custom_domain_dns = 21
 
 
 class Phase(EnumE):
@@ -655,6 +656,14 @@ class User(Base, ModelMixin, UserMixin, PasswordOracle):
             postgresql_ops={"email": "gin_trgm_ops"},
             postgresql_using="gin",
         ),
+        # canonical email lookups in app.mailbox_email_match
+        sa.Index(
+            "ix_users_email_canonical",
+            sa.text(
+                "replace(split_part(split_part(lower(email), '@', 1), '+', 1), '.', '')"
+            ),
+            sa.text("split_part(lower(email), '@', 2)"),
+        ),
     )
 
     @property
@@ -776,11 +785,13 @@ class User(Base, ModelMixin, UserMixin, PasswordOracle):
         user: User = cls.get(obj_id)
         EventDispatcher.send_event(user, EventContent(user_deleted=UserDeleted()))
 
-        # Manually delete all aliases for the user that is about to be deleted
-        from app.alias_delete import delete_alias
+        # Manually delete all aliases for the user that is about to be deleted.
+        # Never move them to the trash: the user row is about to be deleted and
+        # would cascade-delete the trashed aliases without a DeletedAlias entry
+        from app.alias_delete import perform_alias_deletion
 
         for alias in Alias.filter_by(user_id=user.id):
-            delete_alias(alias, user, AliasDeleteReason.UserHasBeenDeleted)
+            perform_alias_deletion(alias, user, AliasDeleteReason.UserHasBeenDeleted)
 
         res = super(User, cls).delete(obj_id)
         if commit:
@@ -864,9 +875,9 @@ class User(Base, ModelMixin, UserMixin, PasswordOracle):
         return True
 
     def is_active(self) -> bool:
-        if self.delete_on is None:
-            return True
-        return self.delete_on < arrow.now()
+        # delete_on is the time deletion was requested: any value means the
+        # account is in its grace period and must not be usable
+        return self.delete_on is None
 
     def in_trial(self):
         """return True if user does not have lifetime licence or an active subscription AND is in trial period"""
@@ -1875,7 +1886,7 @@ class Alias(Base, ModelMixin):
         emit_alias_audit_log(
             new_alias, AliasAuditLogAction.CreateAlias, "New alias created"
         )
-        agent.record_custom_event(
+        metrics.record_event(
             "AliasCreated",
             {
                 "custom_domain": "custom domain"
@@ -2161,7 +2172,7 @@ class Contact(Base, ModelMixin):
         if flush:
             Session.flush()
 
-        agent.record_custom_event(
+        metrics.record_event(
             "ContactCreated",
             {
                 "is_cc": "cc" if new_contact.is_cc else "to",
@@ -3017,6 +3028,14 @@ class Mailbox(Base, ModelMixin):
             "email",
             postgresql_ops={"email": "gin_trgm_ops"},
             postgresql_using="gin",
+        ),
+        # canonical email lookups in app.mailbox_email_match
+        sa.Index(
+            "ix_mailbox_email_canonical",
+            sa.text(
+                "replace(split_part(split_part(lower(email), '@', 1), '+', 1), '.', '')"
+            ),
+            sa.text("split_part(lower(email), '@', 2)"),
         ),
     )
 
@@ -4037,6 +4056,13 @@ class PartnerUser(Base, ModelMixin):
         sa.UniqueConstraint(
             "partner_id", "external_user_id", name="uq_partner_id_external_user_id"
         ),
+        sa.Index("ix_partner_user_external_user_id", "external_user_id"),
+        sa.Index(
+            "ix_partner_user_partner_email_trgm",
+            "partner_email",
+            postgresql_ops={"partner_email": "gin_trgm_ops"},
+            postgresql_using="gin",
+        ),
     )
 
 
@@ -4164,25 +4190,41 @@ class SyncEvent(Base, ModelMixin):
         return res.rowcount > 0
 
     @classmethod
-    def get_dead_letter(cls, older_than: Arrow, max_retries: int) -> [SyncEvent]:
-        return (
-            SyncEvent.filter(
-                (
-                    (
-                        SyncEvent.taken_time.isnot(None)
-                        & (SyncEvent.taken_time < older_than)
-                    )
-                    | (
-                        SyncEvent.taken_time.is_(None)
-                        & (SyncEvent.created_at < older_than)
-                    )
-                )
-                & (SyncEvent.retry_count < max_retries)
+    def claim_dead_letter(
+        cls, older_than: Arrow, max_retries: int, limit: int
+    ) -> list[SyncEvent]:
+        """
+        Atomically claim the oldest eligible dead letter events by setting their taken_time.
+        Rows locked by other workers are skipped, so concurrent workers never claim the same event
+        nor wait for each other. Returns the claimed events ordered by id.
+        """
+        sql = """
+            UPDATE sync_event SET taken_time = :now
+            WHERE id IN (
+                SELECT id FROM sync_event
+                WHERE retry_count < :max_retries
+                  AND ((taken_time IS NULL AND created_at < :older_than)
+                    OR (taken_time IS NOT NULL AND taken_time < :older_than))
+                ORDER BY id
+                LIMIT :limit
+                FOR UPDATE SKIP LOCKED
             )
-            .order_by(SyncEvent.id)
-            .limit(100)
-            .all()
+            RETURNING id
+        """
+        res = Session.execute(
+            sql,
+            {
+                "now": arrow.now().datetime,
+                "max_retries": max_retries,
+                "older_than": older_than.datetime,
+                "limit": limit,
+            },
         )
+        ids = [row[0] for row in res.fetchall()]
+        Session.commit()
+        if not ids:
+            return []
+        return SyncEvent.filter(SyncEvent.id.in_(ids)).order_by(SyncEvent.id).all()
 
 
 class AliasAuditLog(Base, ModelMixin):

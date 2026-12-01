@@ -462,6 +462,22 @@ def transfer_alias(alias: Alias, new_user: User, new_mailboxes: [Mailbox]):
     if User.get_by(newsletter_alias_id=alias.id):
         raise Exception("Cannot transfer alias that's used to receive newsletter")
 
+    # validate before touching anything: the alias must only be delivered to the new owner's mailboxes
+    if not new_mailboxes:
+        raise Exception("Cannot transfer alias without a mailbox")
+    for mb in new_mailboxes:
+        if mb.user_id != new_user.id:
+            LOG.w(
+                "Cannot transfer alias %s to user %s with mailbox %s owned by user %s",
+                alias.id,
+                new_user.id,
+                mb.id,
+                mb.user_id,
+            )
+            raise Exception(
+                "Cannot transfer alias to a mailbox not owned by the new user"
+            )
+
     # update user_id
     Session.query(Contact).filter(Contact.alias_id == alias.id).update(
         {"user_id": new_user.id}
@@ -485,23 +501,7 @@ def transfer_alias(alias: Alias, new_user: User, new_mailboxes: [Mailbox]):
     if not alias.original_owner_id:
         alias.original_owner_id = alias.user_id
 
-    # inform previous owner
     old_user = alias.user
-    if alias.user.can_send_or_receive():
-        send_email(
-            old_user.email,
-            f"Alias {alias.email} has been received",
-            render(
-                "transactional/alias-transferred.txt",
-                user=old_user,
-                alias=alias,
-            ),
-            render(
-                "transactional/alias-transferred.html",
-                user=old_user,
-                alias=alias,
-            ),
-        )
 
     # now the alias belongs to the new user
     alias.user_id = new_user.id
@@ -549,6 +549,24 @@ def transfer_alias(alias: Alias, new_user: User, new_mailboxes: [Mailbox]):
     )
 
     Session.commit()
+
+    # inform previous owner only once the transfer is committed: send_email
+    # commits the session, which would persist a half-done transfer
+    if old_user.can_send_or_receive():
+        send_email(
+            old_user.email,
+            f"Alias {alias.email} has been received",
+            render(
+                "transactional/alias-transferred.txt",
+                user=old_user,
+                alias=alias,
+            ),
+            render(
+                "transactional/alias-transferred.html",
+                user=old_user,
+                alias=alias,
+            ),
+        )
 
 
 def change_alias_status(

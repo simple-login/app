@@ -1,8 +1,11 @@
-import app.alias_utils
 import arrow
+import pytest
+from flask import url_for
+
+import app.alias_utils
 from app import config
-from app.db import Session
 from app.dashboard.views.alias_transfer import hmac_alias_transfer_token
+from app.db import Session
 from app.events.event_dispatcher import GlobalDispatcher
 from app.models import (
     Alias,
@@ -15,6 +18,8 @@ from app.models import (
     OauthToken,
     RedirectUri,
 )
+from app.models import User
+from app.utils import random_string
 from tests.events.event_test_utils import (
     OnMemoryDispatcher,
     _get_event_from_string,
@@ -27,9 +32,6 @@ from tests.utils import (
     random_email,
     random_token,
 )
-from app.models import User
-from app.utils import random_string
-from flask import url_for
 
 on_memory_dispatcher = OnMemoryDispatcher()
 
@@ -268,3 +270,113 @@ def test_alias_transfer_when_receiver_uses_same_client(flask_client):
     kept = ClientUser.get(target_client_user.id)
     assert kept is not None
     assert kept.user_id == target_user.id
+
+
+def _assert_alias_not_transferred(alias, source_user, source_mailbox_ids):
+    Session.expire_all()
+    alias = Alias.get(alias.id)
+    assert alias is not None
+    assert alias.user_id == source_user.id
+    assert alias.original_owner_id is None
+    assert {mb.id for mb in alias.mailboxes} == source_mailbox_ids
+
+
+def test_alias_transfer_rejects_mailbox_of_another_user(flask_client):
+    source_user = _create_user_with_mailbox()
+    alias = Alias.create_new_random(source_user)
+    Session.commit()
+    source_mailbox_ids = {mb.id for mb in alias.mailboxes}
+
+    target_user = _create_user_with_mailbox()
+    third_user = _create_user_with_mailbox()
+
+    with pytest.raises(Exception, match="not owned by the new user"):
+        app.alias_utils.transfer_alias(alias, target_user, third_user.mailboxes())
+
+    _assert_alias_not_transferred(alias, source_user, source_mailbox_ids)
+
+
+def test_alias_transfer_rejects_previous_owner_mailbox(flask_client):
+    """the previous owner must not keep receiving the alias emails"""
+    source_user = _create_user_with_mailbox()
+    alias = Alias.create_new_random(source_user)
+    Session.commit()
+    source_mailbox_ids = {mb.id for mb in alias.mailboxes}
+
+    target_user = _create_user_with_mailbox()
+
+    with pytest.raises(Exception, match="not owned by the new user"):
+        app.alias_utils.transfer_alias(
+            alias,
+            target_user,
+            [target_user.default_mailbox, source_user.default_mailbox],
+        )
+
+    _assert_alias_not_transferred(alias, source_user, source_mailbox_ids)
+
+
+def test_alias_transfer_rejects_empty_mailboxes(flask_client):
+    source_user = _create_user_with_mailbox()
+    alias = Alias.create_new_random(source_user)
+    Session.commit()
+    source_mailbox_ids = {mb.id for mb in alias.mailboxes}
+
+    target_user = _create_user_with_mailbox()
+
+    with pytest.raises(Exception, match="without a mailbox"):
+        app.alias_utils.transfer_alias(alias, target_user, [])
+
+    _assert_alias_not_transferred(alias, source_user, source_mailbox_ids)
+
+
+def test_alias_transfer_receive_rejects_mailbox_of_another_user(flask_client):
+    source_user = _create_user_with_mailbox()
+    alias = Alias.create_new_random(source_user)
+    Session.commit()
+    source_mailbox_ids = {mb.id for mb in alias.mailboxes}
+
+    target_user = _create_user_with_mailbox()
+    transfer_token = _start_transfer(alias)
+    login(flask_client, target_user)
+
+    r = flask_client.post(
+        url_for("dashboard.alias_transfer_receive_route", token=transfer_token),
+        data={"mailbox_ids": str(source_user.default_mailbox_id)},
+        follow_redirects=True,
+    )
+
+    assert r.status_code == 200
+    assert "Something went wrong, please retry" in r.get_data(as_text=True)
+    _assert_alias_not_transferred(alias, source_user, source_mailbox_ids)
+
+
+def test_alias_transfer_notifies_old_owner_after_commit(flask_client, monkeypatch):
+    source_user = _create_user_with_mailbox()
+    source_email = source_user.email
+    alias = Alias.create_new_random(source_user)
+    Session.commit()
+    alias_id = alias.id
+    target_user = _create_user_with_mailbox()
+    target_user_id = target_user.id
+
+    seen_by_send = []
+
+    def fake_send_email(to_email, *args, **kwargs):
+        # send_email commits the session: by then the transfer must be complete,
+        # with nothing half-done left pending
+        pending = bool(Session.new or Session.dirty or Session.deleted)
+        committed_alias = Alias.get(alias_id)
+        seen_by_send.append(
+            (
+                to_email,
+                pending,
+                committed_alias.user_id,
+                committed_alias.mailbox.user_id,
+            )
+        )
+
+    monkeypatch.setattr(app.alias_utils, "send_email", fake_send_email)
+
+    app.alias_utils.transfer_alias(alias, target_user, target_user.mailboxes())
+
+    assert seen_by_send == [(source_email, False, target_user_id, target_user_id)]

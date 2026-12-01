@@ -1,10 +1,10 @@
 import arrow
-import newrelic.agent
 import psycopg2
 import select
 
 from abc import ABC, abstractmethod
 
+from app import metrics
 from app.db import Session
 from app.log import LOG
 from app.models import SyncEvent
@@ -14,6 +14,7 @@ from typing import Callable, NoReturn
 
 _DEAD_LETTER_THRESHOLD_MINUTES = 10
 _DEAD_LETTER_INTERVAL_SECONDS = 30
+_DEAD_LETTER_BATCH_SIZE = 10
 
 _POSTGRES_RECONNECT_INTERVAL_SECONDS = 5
 
@@ -89,20 +90,19 @@ class DeadLetterEventSource(EventSource):
         self, on_event: Callable[[SyncEvent], NoReturn]
     ) -> list[SyncEvent]:
         threshold = arrow.utcnow().shift(minutes=-_DEAD_LETTER_THRESHOLD_MINUTES)
-        events = SyncEvent.get_dead_letter(
-            older_than=threshold, max_retries=self.__max_retries
+        events = SyncEvent.claim_dead_letter(
+            older_than=threshold,
+            max_retries=self.__max_retries,
+            limit=_DEAD_LETTER_BATCH_SIZE,
         )
         if events:
             LOG.info(f"Got {len(events)} dead letter events")
-            newrelic.agent.record_custom_metric(
-                "Custom/dead_letter_events_to_process", len(events)
-            )
+            metrics.record_metric("Custom/dead_letter_events_to_process", len(events))
             for event in events:
-                if event.mark_as_taken(allow_taken_older_than=threshold):
-                    on_event(event)
+                on_event(event)
         return events
 
-    @newrelic.agent.background_task()
+    @metrics.background_task
     def run(self, on_event: Callable[[SyncEvent], NoReturn]):
         while True:
             try:

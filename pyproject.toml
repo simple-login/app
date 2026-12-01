@@ -16,7 +16,7 @@ dependencies = [
   "flask_login ~= 0.5.0",
   "wtforms ~= 2.3.3",
   "unidecode ~= 1.1.1",
-  "gunicorn ~= 20.0.4",
+  "gunicorn ~= 23.0",
   "bcrypt ~= 3.2.0",
   "python-dotenv ~= 0.14.0",
   "ipython ~= 7.31.1",
@@ -78,10 +78,13 @@ dependencies = [
   "itsdangerous ~= 1.1.0",
   "werkzeug ~= 1.0.1",
   "alembic ~= 1.4.3",
-  "limits ~= 4.0.1",
+  "limits ~= 4.1.0",
   "strictyaml ~= 1.7.3",
 
   "sl-pgp",
+  # Prometheus exposition. Imported lazily, inside the backend, so nothing loads
+  # it unless "prometheus" is listed in METRICS_BACKENDS. See docs/metrics.md.
+  "prometheus-client ~= 0.26.0",
 ]
 
 [tool.black]

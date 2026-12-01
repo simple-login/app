@@ -41,6 +41,12 @@ from app.db import Session
 from app.dns_utils import get_mx_domains, get_a_record
 from app.email import headers
 from app.log import LOG
+from app.mailbox_email_match import (
+    equivalence_reasons,
+    is_email_admin_disabled,
+    mailboxes_matching_email,
+    users_matching_email,
+)
 from app.mail_sender import sl_sendmail
 from app.message_utils import message_to_bytes
 from app.models import (
@@ -400,11 +406,9 @@ def send_email(
     email_domain = from_addr[from_addr.find("@") + 1 :]
     add_dkim_signature(msg, email_domain)
 
-    transaction = TransactionalEmail.create(email=to_email, commit=True)
-
     # use a different envelope sender for each transactional email (aka VERP)
     sl_sendmail(
-        generate_verp_email(VerpType.transactional, transaction.id, from_domain),
+        commit_transactional_verp_email(to_email, from_domain),
         to_email,
         msg,
         retries=retries,
@@ -580,6 +584,10 @@ def delete_header(msg: Message, header: str):
             del msg._headers[i]
 
 
+def sanitize_header_value(value: str) -> str:
+    return value.strip().replace("\n", " ").replace("\r", "")
+
+
 def sanitize_header(msg: Message, header: str):
     """remove trailing space and remove linebreak from a header"""
     header_lowercase = header.lower()
@@ -590,7 +598,7 @@ def sanitize_header(msg: Message, header: str):
             if msg._headers[i][1]:
                 msg._headers[i] = (
                     msg._headers[i][0],
-                    msg._headers[i][1].strip().replace("\n", " ").replace("\r", ""),
+                    sanitize_header_value(msg._headers[i][1]),
                 )
 
 
@@ -641,6 +649,7 @@ class EmailCannotBeUsedReason(enum.Enum):
     )
     EmailOfDisabledUser = "This email address is not allowed"
     MailboxOfDisabledUser = "This email address is not allowed"
+    MailboxAdminDisabled = "This email address is not allowed"
 
 
 class MailboxDomainCheckResult:
@@ -756,18 +765,20 @@ def email_can_be_used_as_mailbox_with_reason(
     if not domain_result.can_be_used:
         return domain_result.reason
 
-    existing_user = User.get_by(email=email_address)
-    if existing_user and existing_user.disabled:
-        LOG.d(
-            f"User {existing_user} is disabled. {email_address} cannot be used for other mailbox"
-        )
-        return EmailCannotBeUsedReason.EmailOfDisabledUser
+    for existing_user in users_matching_email(email_address).all():
+        if existing_user.disabled:
+            LOG.d(
+                f"User {existing_user} is disabled. {email_address} cannot be used for other mailbox"
+            )
+            return EmailCannotBeUsedReason.EmailOfDisabledUser
 
     for existing_user in (
         User.query()
-        .join(Mailbox, User.id == Mailbox.user_id)
-        .filter(Mailbox.email == email_address)
-        .group_by(User.id)
+        .filter(
+            User.id.in_(
+                mailboxes_matching_email(email_address).with_entities(Mailbox.user_id)
+            )
+        )
         .all()
     ):
         if existing_user.disabled:
@@ -775,6 +786,10 @@ def email_can_be_used_as_mailbox_with_reason(
                 f"User {existing_user} is disabled and has a mailbox with {email_address}. It cannot be used for other mailbox"
             )
             return EmailCannotBeUsedReason.MailboxOfDisabledUser
+
+    if is_email_admin_disabled(email_address):
+        LOG.d(f"{email_address} matches an admin-disabled mailbox")
+        return EmailCannotBeUsedReason.MailboxAdminDisabled
 
     return None
 
@@ -819,11 +834,19 @@ def get_mx_domain_list(domain) -> List[str]:
 
 
 def personal_email_already_used(email_address: str) -> bool:
-    """test if an email can be used as user email"""
-    if User.get_by(email=email_address):
-        return True
-
-    return False
+    """test if an email, or an equivalent of it, is already a user email"""
+    existing_user = users_matching_email(email_address).first()
+    if existing_user is None:
+        return False
+    reasons = equivalence_reasons(email_address, existing_user.email)
+    LOG.i(
+        "Email %s is already used by user %s: it is equivalent to %s (%s)",
+        email_address,
+        existing_user.id,
+        existing_user.email,
+        ", ".join(reasons) or "same address",
+    )
+    return True
 
 
 def mailbox_already_used(email: str, user) -> bool:
@@ -1691,6 +1714,25 @@ def generate_verp_email(
     ).lower()
 
 
+def commit_transactional_verp_email(to_email: str, sender_domain: str) -> str:
+    """Record a transactional email to `to_email`, commit, and return its VERP envelope sender.
+
+    The commit covers everything pending in the session, not only the new row,
+    whether or not transactional emails are stored. Call it right before
+    sl_sendmail so the DB connection is not held "idle in transaction" during the
+    SMTP round trip. ORM objects are expired by the commit, so read what the send
+    needs before calling this.
+    """
+    transactional_email = TransactionalEmail.create(email=to_email)
+    # assign transactional_email.id (no-op when transactional emails are not stored)
+    Session.flush()
+    verp_email = generate_verp_email(
+        VerpType.transactional, transactional_email.id, sender_domain
+    )
+    Session.commit()
+    return verp_email
+
+
 def _decode_verp_payload(email: str) -> Optional[list]:
     """The signed payload of a verp address we generated, freshness aside.
     Returns [verp type, object_id, creation time in minutes] or None if the
@@ -1762,5 +1804,8 @@ def is_expired_verp_address(email: str) -> bool:
 def sl_formataddr(name_address_tuple: Tuple[str, str]):
     """Same as formataddr but use utf-8 encoding by default and always return str (and never Header)"""
     name, addr = name_address_tuple
+    # a line break in the name would inject a header in the generated message
+    if name:
+        name = sanitize_header_value(name)
     # formataddr can return Header, make sure to convert to str
     return str(formataddr((name, Header(addr, "utf-8"))))

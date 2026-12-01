@@ -4,12 +4,11 @@ from io import BytesIO
 from typing import Union
 
 import gnupg
-import newrelic.agent
 import pgpy
-from memory_profiler import memory_usage
 from pgpy import PGPMessage
 from sl_pgp import PgpContext, PgpException
 
+from app import metrics
 from app.config import GNUPGHOME, PGP_SENDER_PRIVATE_KEY, USE_RUST_PGP
 from app.log import LOG
 from app.models import Mailbox, Contact
@@ -41,15 +40,13 @@ def _record_pgp_metric(
     metric_suffix = f"_{implementation}"
     if is_fallback:
         metric_suffix = f"_fallback{metric_suffix}"
-    newrelic.agent.record_custom_metric(
-        f"Custom/pgp_{operation}{metric_suffix}_time", elapsed
-    )
+    metrics.record_metric(f"Custom/pgp_{operation}{metric_suffix}_time", elapsed)
 
     # Record detailed event for analysis
     event_name = f"Pgp{operation.title()}"
     if is_fallback:
         event_name += "Fallback"
-    newrelic.agent.record_custom_event(
+    metrics.record_event(
         event_name,
         {
             "implementation": implementation,
@@ -148,6 +145,9 @@ def encrypt_file(
             success = True
             return result
         else:
+            # imported lazily: memory_profiler pulls in IPython (~90ms at import)
+            from memory_profiler import memory_usage
+
             mem_usage = memory_usage(-1, interval=1, timeout=1)[0]
             LOG.d("mem_usage %s", mem_usage)
 
