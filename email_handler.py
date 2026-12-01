@@ -44,7 +44,7 @@ from email.mime.multipart import MIMEMultipart
 from email.utils import make_msgid, formatdate, getaddresses
 from io import BytesIO
 from smtplib import SMTPRecipientsRefused, SMTPServerDisconnected
-from typing import Dict, List, Tuple, Optional, Set
+from typing import Callable, Dict, List, Tuple, Optional, Set
 
 import sentry_sdk
 from aiosmtpd.controller import Controller
@@ -70,7 +70,6 @@ from app.email_probe import (
     HEALTH_OK,
     READY_FAIL,
     READY_OK,
-    ReadinessChecker,
     database_check,
 )
 from app.email_utils import (
@@ -2427,8 +2426,8 @@ def handle_out_of_office_forward_phase(email_log, envelope, msg, rcpt_tos):
 
 
 class MailHandler:
-    def __init__(self, readiness: Optional[ReadinessChecker] = None) -> None:
-        self._readiness = readiness or ReadinessChecker(database_check)
+    def __init__(self, readiness_check: Callable[[], None] = database_check) -> None:
+        self._readiness_check = readiness_check
         self._health_address = config.EMAIL_HANDLER_HEALTH_ADDRESS.lower()
         self._ready_address = config.EMAIL_HANDLER_READY_ADDRESS.lower()
 
@@ -2440,9 +2439,17 @@ class MailHandler:
         if probe == self._health_address:
             return HEALTH_OK
         if probe == self._ready_address:
-            return READY_OK if await self._readiness.is_ready() else READY_FAIL
+            return READY_OK if self._is_ready() else READY_FAIL
         envelope.rcpt_tos.append(address)
         return "250 OK"
+
+    def _is_ready(self) -> bool:
+        try:
+            self._readiness_check()
+        except Exception as e:
+            LOG.w("readiness check failed: %s", e)
+            return False
+        return True
 
     async def handle_DATA(self, server, session, envelope: Envelope):
         msg = email.message_from_bytes(envelope.original_content)

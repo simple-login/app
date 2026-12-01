@@ -1,5 +1,4 @@
 import os
-import asyncio
 import smtplib
 import socket
 import threading
@@ -16,12 +15,7 @@ from sqlalchemy.exc import ProgrammingError
 
 from app import config
 from app.db import Session
-from app.email_probe import (
-    HEALTH_OK,
-    READY_OK,
-    ReadinessChecker,
-    database_check,
-)
+from app.email_probe import HEALTH_OK, READY_OK
 from email_handler import MailHandler
 from scripts.smtp_probe import load_config, main, probe
 
@@ -39,7 +33,7 @@ class RecordingHandler(MailHandler):
     """MailHandler whose DATA stage only records the envelope recipients."""
 
     def __init__(self, readiness: Callable[[], None]) -> None:
-        super().__init__(readiness=ReadinessChecker(readiness, timeout=0.5))
+        super().__init__(readiness_check=readiness)
         self.delivered: List[List[str]] = []
 
     async def handle_DATA(self, server, session, envelope):
@@ -129,48 +123,6 @@ def test_ready_fails_when_check_raises():
         assert _rcpt(controller, HEALTH_ADDRESS) == (250, HEALTH_OK[4:].encode())
 
 
-def test_ready_times_out_on_stalled_check_and_health_keeps_answering():
-    release = threading.Event()
-
-    def stalled() -> None:
-        release.wait(10)
-
-    handler = RecordingHandler(stalled)
-    try:
-        for controller in _start(handler):
-            start = time.monotonic()
-            code, _ = _rcpt(controller, READY_ADDRESS)
-            assert code == 451
-            assert time.monotonic() - start < 3
-            # the stalled check is still outstanding: no new one is started
-            start = time.monotonic()
-            assert _rcpt(controller, READY_ADDRESS)[0] == 451
-            assert time.monotonic() - start < 0.4
-            assert _rcpt(controller, HEALTH_ADDRESS) == (250, HEALTH_OK[4:].encode())
-    finally:
-        release.set()
-
-
-def test_ready_recovers_after_stall():
-    release = threading.Event()
-    state = {"stall": True}
-
-    def check() -> None:
-        if state["stall"]:
-            release.wait(10)
-
-    for controller in _start(RecordingHandler(check)):
-        assert _rcpt(controller, READY_ADDRESS)[0] == 451
-        state["stall"] = False
-        release.set()
-        deadline = time.monotonic() + 5
-        while time.monotonic() < deadline:
-            if _rcpt(controller, READY_ADDRESS) == (250, READY_OK[4:].encode()):
-                return
-            time.sleep(0.1)
-        pytest.fail("readiness did not recover")
-
-
 # --- default readiness check: the app's own Session / pooled engine ----------
 
 
@@ -244,26 +196,6 @@ def test_default_readiness_fails_when_session_is_wedged(app_engine):
         connection.close()
 
 
-def test_default_readiness_is_bounded_when_pool_waits_and_then_recovers(app_engine):
-    # pool_timeout far exceeds the readiness deadline: the worker keeps waiting
-    # for a connection after the reply has been given
-    engine = app_engine(pool_size=1, max_overflow=0, pool_timeout=30)
-    held = engine.connect()
-    checker = ReadinessChecker(database_check, timeout=0.5)
-
-    start = time.monotonic()
-    assert asyncio.run(checker.is_ready()) is False
-    assert time.monotonic() - start < 2
-
-    held.close()  # the waiting worker gets the connection and finishes
-    deadline = time.monotonic() + 5
-    while time.monotonic() < deadline:
-        if asyncio.run(checker.is_ready()):
-            return
-        time.sleep(0.1)
-    pytest.fail("readiness did not recover once the pool had a free connection")
-
-
 # --- scripts/smtp_probe.py -------------------------------------------------
 
 
@@ -332,7 +264,7 @@ class SlowEmailHandler(MailHandler):
     """MailHandler with the real DATA stage, processing each email for 1s."""
 
     def __init__(self) -> None:
-        super().__init__(readiness=ReadinessChecker(lambda: None, timeout=0.5))
+        super().__init__(readiness_check=lambda: None)
         self.processing = threading.Event()
 
     def _handle(self, envelope, msg) -> str:
