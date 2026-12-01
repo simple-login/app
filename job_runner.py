@@ -432,6 +432,9 @@ def execute():
             Session.commit()
 
         if jobs_done == 0:
+            # End the transaction implicitly opened by the polling query so the
+            # DB connection is not held "idle in transaction" while sleeping
+            Session.close()
             time.sleep(10)
 
 
