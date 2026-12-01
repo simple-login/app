@@ -1,0 +1,94 @@
+{% extends 'admin/master.html' %}
+
+{% block head_css %}
+
+  {{ super() }}
+  <style>
+  .card {
+    border: none;
+    border-radius: 0.75rem;
+    box-shadow: 0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1);
+    overflow: hidden;
+  }
+
+  .card-header {
+    border-bottom: none;
+    font-weight: 600;
+    padding: 1rem 1.25rem;
+  }
+
+  .header-primary {
+    background: linear-gradient(135deg, #1e293b 0%, #334155 100%);
+    color: white;
+  }
+
+  .header-success {
+    background: linear-gradient(135deg, #047857 0%, #059669 100%);
+    color: white;
+  }
+
+  .coupon-codes {
+    font-family: monospace;
+    font-size: 0.9em;
+  }
+  </style>
+{% endblock %}
+{% block body %}
+
+  <div class="container-fluid px-4" style="padding: 0">
+    <div class="card mb-4 shadow-sm">
+      <div class="card-header header-primary">
+        <h5 class="mb-0">
+          <i class="fa fa-ticket mr-2"></i>Create coupons in bulk
+        </h5>
+      </div>
+      <div class="card-body">
+        <form method="post">
+          {{ form.csrf_token }}
+          <div class="form-row">
+            <div class="form-group col-md-3">
+              <label for="nb_coupons" class="font-weight-bold">{{ form.nb_coupons.label.text }}</label>
+              {{ form.nb_coupons(class="form-control", type="number", min=1, max=max_coupons, required=True) }}
+              {% for error in form.nb_coupons.errors %}<small class="text-danger">{{ error }}</small>{% endfor %}
+            </div>
+            <div class="form-group col-md-3">
+              <label for="nb_year" class="font-weight-bold">{{ form.nb_year.label.text }}</label>
+              {{ form.nb_year(class="form-control", type="number", min=1, max=max_nb_year, required=True) }}
+              {% for error in form.nb_year.errors %}<small class="text-danger">{{ error }}</small>{% endfor %}
+            </div>
+            <div class="form-group col-md-6">
+              <label for="comment" class="font-weight-bold">{{ form.comment.label.text }}</label>
+              {{ form.comment(class="form-control", placeholder="For ex, partner campaign Q1") }}
+              {% for error in form.comment.errors %}<small class="text-danger">{{ error }}</small>{% endfor %}
+            </div>
+          </div>
+          <small class="form-text text-muted mb-3">
+            <i class="fa fa-info-circle mr-1"></i>Up to {{ max_coupons }} coupons per batch. Coupons are not giveaways and have no expiration date.
+          </small>
+          <button type="submit" class="btn btn-primary">
+            <i class="fa fa-plus mr-1"></i>Create coupons
+          </button>
+        </form>
+      </div>
+    </div>
+    {% if coupons %}
+
+      <div class="card mb-4 shadow-sm">
+        <div class="card-header header-success">
+          <h5 class="mb-0">
+            <i class="fa fa-check-circle mr-2"></i>{{ coupons|length }} coupons created
+          </h5>
+        </div>
+        <div class="card-body">
+          <textarea id="coupon-codes" class="form-control coupon-codes mb-3" rows="{{ [coupons|length, 15]|min }}" readonly>{% for coupon in coupons %}{{ coupon.code }}
+{% endfor %}</textarea>
+          <button type="button"
+                  class="btn btn-outline-secondary"
+                  onclick="navigator.clipboard.writeText(document.getElementById('coupon-codes').value.trim())">
+            <i class="fa fa-copy mr-1"></i>Copy codes
+          </button>
+        </div>
+      </div>
+    {% endif %}
+  </div>
+{% endblock %}
