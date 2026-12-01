@@ -160,6 +160,8 @@ if POSTFIX_SUBMISSION_TLS:
 else:
     default_postfix_port = 25
 POSTFIX_PORT = int(os.environ.get("POSTFIX_PORT", default_postfix_port))
+# Port used for the POSTFIX_BACKUP_SERVERS. Defaults to POSTFIX_PORT if not set
+POSTFIX_BACKUP_PORT = int(os.environ.get("POSTFIX_BACKUP_PORT", POSTFIX_PORT))
 POSTFIX_TIMEOUT = int(os.environ.get("POSTFIX_TIMEOUT", 3))
 POSTFIX_CONNECT_TIMEOUT = float(os.environ.get("POSTFIX_CONNECT_TIMEOUT", 1))
 
@@ -470,6 +472,8 @@ EMAIL_HANDLER_READY_ADDRESS = os.environ.get(
     "EMAIL_HANDLER_READY_ADDRESS", "ready@probe.invalid"
 )
 
+READINESS_TOKEN = os.environ.get("READINESS_TOKEN") or None
+
 # emails that have empty From address is sent from this special reverse-alias
 NOREPLY = os.environ.get("NOREPLY", f'"SimpleLogin (noreply)" <noreply@{EMAIL_DOMAIN}>')
 PARTNER_NOREPLY = os.environ.get("PARTNER_NOREPLY", NOREPLY)
@@ -635,6 +639,9 @@ JOB_TAKEN_RETRY_WAIT_MINS = 30
 
 # MEM_STORE
 MEM_STORE_URI = os.environ.get("MEM_STORE_URI", None)
+# Seconds to wait on a Redis connect or reply before failing. A request makes several
+# Redis calls in sequence, so this must stay well below the gunicorn worker timeout.
+MEM_STORE_SOCKET_TIMEOUT = float(os.environ.get("MEM_STORE_SOCKET_TIMEOUT", "5"))
 
 # Recovery codes hash salt
 RECOVERY_CODE_HMAC_SECRET = os.environ.get("RECOVERY_CODE_HMAC_SECRET") or (
@@ -691,6 +698,8 @@ METRICS_SERVER_PORT: Optional[int] = (
 METRICS_SERVER_HOST = os.environ.get("METRICS_SERVER_HOST", "0.0.0.0")
 
 EVENT_WEBHOOK = os.environ.get("EVENT_WEBHOOK", None)
+# If set, sent as "authorization: Bearer <token>" on every event webhook request
+EVENT_WEBHOOK_TOKEN = os.environ.get("EVENT_WEBHOOK_TOKEN", None)
 
 # We want it disabled by default, so only skip if defined
 EVENT_WEBHOOK_SKIP_VERIFY_SSL = "EVENT_WEBHOOK_SKIP_VERIFY_SSL" in os.environ
