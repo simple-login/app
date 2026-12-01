@@ -108,6 +108,7 @@ from app.email_utils import (
     get_verp_info_from_email,
     is_expired_verp_address,
     generate_verp_email,
+    create_transactional_verp_email,
     sl_formataddr,
 )
 from app.email_validation import is_valid_email, normalize_reply_email
@@ -972,11 +973,21 @@ def forward_email_to_mailbox(
     )
 
     contact_domain = get_email_domain_part(contact.reply_email)
+    email_log_id = email_log.id
+    # use a different envelope sender for each forward (aka VERP)
+    envelope_from = generate_verp_email(
+        VerpType.bounce_forward, email_log_id, contact_domain
+    )
+    mailbox_email = mailbox.email
+    # Release the DB connection before talking to Postfix so it is not held
+    # "idle in transaction" during the SMTP round trip.
+    # ORM objects are expired by the commit: don't touch them until sl_sendmail
+    # returns, or the attribute reload would reopen a transaction.
+    Session.commit()
     try:
         sl_sendmail(
-            # use a different envelope sender for each forward (aka VERP)
-            generate_verp_email(VerpType.bounce_forward, email_log.id, contact_domain),
-            mailbox.email,
+            envelope_from,
+            mailbox_email,
             msg,
             envelope.mail_options,
             envelope.rcpt_options,
@@ -993,7 +1004,7 @@ def forward_email_to_mailbox(
         if should_ignore_bounce(envelope.mail_from):
             return True, status.E207
         else:
-            EmailLog.delete(email_log.id, commit=True)
+            EmailLog.delete(email_log_id, commit=True)
             # so Postfix can retry
             return False, status.E407
     else:
@@ -1343,10 +1354,18 @@ def handle_reply(
     if should_add_dkim_signature(alias_domain):
         add_dkim_signature(msg, alias_domain)
 
+    email_log_id = email_log.id
+    envelope_from = generate_verp_email(
+        VerpType.bounce_reply, email_log_id, alias_domain
+    )
+    contact_website_email = contact.website_email
+    # Release the DB connection before talking to Postfix so it is not held
+    # "idle in transaction" during the SMTP round trip
+    Session.commit()
     try:
         sl_sendmail(
-            generate_verp_email(VerpType.bounce_reply, email_log.id, alias_domain),
-            contact.website_email,
+            envelope_from,
+            contact_website_email,
             msg,
             envelope.mail_options,
             envelope.rcpt_options,
@@ -1366,7 +1385,7 @@ def handle_reply(
 
     except Exception:
         LOG.w("Cannot send email from %s to %s", alias, contact)
-        EmailLog.delete(email_log.id, commit=True)
+        EmailLog.delete(email_log_id, commit=True)
         if mailbox.can_send_or_receive():
             send_email(
                 mailbox.email,
@@ -1416,10 +1435,10 @@ Email sent on behalf of alias {alias.email} using mailbox {mailbox.email}""",
         add_dkim_signature(msg, alias_domain)
 
     # this notif is considered transactional email
-    transaction = TransactionalEmail.create(email=other_mb.email, commit=True)
+    other_mb_email = other_mb.email
     sl_sendmail(
-        generate_verp_email(VerpType.transactional, transaction.id, alias_domain),
-        other_mb.email,
+        create_transactional_verp_email(other_mb_email, alias_domain),
+        other_mb_email,
         notif,
     )
 
