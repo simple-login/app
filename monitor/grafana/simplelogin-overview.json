@@ -973,20 +973,20 @@
       ]
     },
     {
-      "type": "table",
-      "title": "Running versions",
+      "type": "timeseries",
+      "title": "Running versions: % of containers per service",
       "id": 14,
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
       },
       "gridPos": {
-        "h": 6,
-        "w": 24,
+        "h": 8,
+        "w": 12,
         "x": 0,
         "y": 9
       },
-      "description": "Service versions seen emitting ServiceVersion events over the selected range.",
+      "description": "For each service, the share of its containers running each version. A container counts as running a version while it exports a ServiceVersion series with that version label. During a rollout the old version shrinks and the new one grows; 100% means the service is fully on that version. partner_api and policy_server have their own version numbers.",
       "targets": [
         {
           "datasource": {
@@ -994,28 +994,103 @@
             "uid": "${datasource}"
           },
           "refId": "A",
-          "instant": true,
-          "format": "table",
-          "expr": "count by (service, version, instance) (increase(simplelogin_custom_event_serviceversion_total{job=\"simplelogin-upcloud\", env=\"$env\", instance=~\"$instance\"}[$__range]) > 0)"
-        }
-      ],
-      "transformations": [
-        {
-          "id": "organize",
-          "options": {
-            "excludeByName": {
-              "Time": true,
-              "Value": true
-            }
-          }
+          "expr": "count by (service, version) (count by (service, version, instance, container) (simplelogin_custom_event_serviceversion_total{job=\"simplelogin-upcloud\", env=\"$env\", instance=~\"$instance\"})) / on (service) group_left count by (service) (count by (service, instance, container) (simplelogin_custom_event_serviceversion_total{job=\"simplelogin-upcloud\", env=\"$env\", instance=~\"$instance\"}))",
+          "legendFormat": "{{service}} {{version}}"
         }
       ],
       "fieldConfig": {
-        "defaults": {},
+        "defaults": {
+          "unit": "percentunit",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            },
+            "showPoints": "never",
+            "lineInterpolation": "stepAfter"
+          },
+          "min": 0,
+          "max": 1
+        },
         "overrides": []
       },
       "options": {
-        "showHeader": true
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "mean",
+            "max"
+          ],
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Running containers per service & version",
+      "id": 130,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 9
+      },
+      "description": "Number of containers running each service version (the absolute counts behind the percentages). email_handler has one container per sl-email-N worker, so it dominates the total.",
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "refId": "A",
+          "expr": "count by (service, version) (count by (service, version, instance, container) (simplelogin_custom_event_serviceversion_total{job=\"simplelogin-upcloud\", env=\"$env\", instance=~\"$instance\"}))",
+          "legendFormat": "{{service}} {{version}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 40,
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            },
+            "showPoints": "never",
+            "lineInterpolation": "stepAfter"
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "mean",
+            "max"
+          ],
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
       }
     },
     {
@@ -1027,7 +1102,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 15
+        "y": 17
       },
       "panels": []
     },
@@ -1044,7 +1119,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 16
+        "y": 18
       },
       "fieldConfig": {
         "defaults": {
@@ -1115,7 +1190,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 16
+        "y": 18
       },
       "fieldConfig": {
         "defaults": {
@@ -1176,7 +1251,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 24
+        "y": 26
       },
       "fieldConfig": {
         "defaults": {
@@ -1257,7 +1332,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 24
+        "y": 26
       },
       "fieldConfig": {
         "defaults": {
@@ -1318,7 +1393,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 32
+        "y": 34
       },
       "fieldConfig": {
         "defaults": {
@@ -1379,7 +1454,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 32
+        "y": 34
       },
       "fieldConfig": {
         "defaults": {
@@ -1440,7 +1515,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 40
+        "y": 42
       },
       "fieldConfig": {
         "defaults": {
@@ -1501,7 +1576,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 40
+        "y": 42
       },
       "fieldConfig": {
         "defaults": {
@@ -1562,7 +1637,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 48
+        "y": 50
       },
       "fieldConfig": {
         "defaults": {
@@ -1633,7 +1708,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 48
+        "y": 50
       },
       "fieldConfig": {
         "defaults": {
@@ -1694,7 +1769,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 56
+        "y": 58
       },
       "fieldConfig": {
         "defaults": {
@@ -1755,7 +1830,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 56
+        "y": 58
       },
       "fieldConfig": {
         "defaults": {
@@ -1816,7 +1891,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 64
+        "y": 66
       },
       "fieldConfig": {
         "defaults": {
@@ -1897,7 +1972,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 64
+        "y": 66
       },
       "fieldConfig": {
         "defaults": {
@@ -1978,7 +2053,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 72
+        "y": 74
       },
       "fieldConfig": {
         "defaults": {
@@ -2039,7 +2114,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 72
+        "y": 74
       },
       "fieldConfig": {
         "defaults": {
@@ -2112,7 +2187,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 80
+        "y": 82
       },
       "panels": []
     },
@@ -2129,7 +2204,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 81
+        "y": 83
       },
       "fieldConfig": {
         "defaults": {
@@ -2236,7 +2311,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 81
+        "y": 83
       },
       "fieldConfig": {
         "defaults": {
@@ -2297,7 +2372,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 89
+        "y": 91
       },
       "fieldConfig": {
         "defaults": {
@@ -2354,7 +2429,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 89
+        "y": 91
       },
       "fieldConfig": {
         "defaults": {
@@ -2421,7 +2496,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 97
+        "y": 99
       },
       "fieldConfig": {
         "defaults": {
@@ -2478,7 +2553,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 97
+        "y": 99
       },
       "fieldConfig": {
         "defaults": {
@@ -2555,7 +2630,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 105
+        "y": 107
       },
       "fieldConfig": {
         "defaults": {
@@ -2612,7 +2687,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 105
+        "y": 107
       },
       "fieldConfig": {
         "defaults": {
@@ -2685,7 +2760,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 113
+        "y": 115
       },
       "panels": []
     },
@@ -2702,7 +2777,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 114
+        "y": 116
       },
       "fieldConfig": {
         "defaults": {
@@ -2763,7 +2838,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 114
+        "y": 116
       },
       "fieldConfig": {
         "defaults": {
@@ -2834,7 +2909,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 122
+        "y": 124
       },
       "fieldConfig": {
         "defaults": {
@@ -2895,7 +2970,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 122
+        "y": 124
       },
       "fieldConfig": {
         "defaults": {
@@ -2956,7 +3031,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 130
+        "y": 132
       },
       "fieldConfig": {
         "defaults": {
@@ -3017,7 +3092,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 130
+        "y": 132
       },
       "fieldConfig": {
         "defaults": {
@@ -3078,7 +3153,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 138
+        "y": 140
       },
       "fieldConfig": {
         "defaults": {
@@ -3139,7 +3214,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 138
+        "y": 140
       },
       "fieldConfig": {
         "defaults": {
@@ -3206,7 +3281,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 146
+        "y": 148
       },
       "panels": []
     },
@@ -3223,7 +3298,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 147
+        "y": 149
       },
       "fieldConfig": {
         "defaults": {
@@ -3284,7 +3359,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 147
+        "y": 149
       },
       "fieldConfig": {
         "defaults": {
@@ -3355,7 +3430,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 155
+        "y": 157
       },
       "fieldConfig": {
         "defaults": {
@@ -3416,7 +3491,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 155
+        "y": 157
       },
       "fieldConfig": {
         "defaults": {
@@ -3477,7 +3552,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 163
+        "y": 165
       },
       "fieldConfig": {
         "defaults": {
@@ -3548,7 +3623,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 163
+        "y": 165
       },
       "fieldConfig": {
         "defaults": {
@@ -3615,7 +3690,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 171
+        "y": 173
       },
       "panels": []
     },
@@ -3632,7 +3707,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 172
+        "y": 174
       },
       "fieldConfig": {
         "defaults": {
@@ -3693,7 +3768,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 172
+        "y": 174
       },
       "fieldConfig": {
         "defaults": {
@@ -3780,7 +3855,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 180
+        "y": 182
       },
       "fieldConfig": {
         "defaults": {
@@ -3841,7 +3916,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 180
+        "y": 182
       },
       "fieldConfig": {
         "defaults": {
@@ -3973,7 +4048,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 188
+        "y": 190
       },
       "fieldConfig": {
         "defaults": {
@@ -4034,7 +4109,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 188
+        "y": 190
       },
       "fieldConfig": {
         "defaults": {
@@ -4095,7 +4170,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 196
+        "y": 198
       },
       "fieldConfig": {
         "defaults": {
@@ -4156,7 +4231,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 196
+        "y": 198
       },
       "fieldConfig": {
         "defaults": {
@@ -4216,7 +4291,7 @@
     },
     {
       "type": "timeseries",
-      "title": "Listener lag: event created → delivery started",
+      "title": "Listener lag: event created \u2192 delivery started",
       "id": 83,
       "datasource": {
         "type": "prometheus",
@@ -4227,7 +4302,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 204
+        "y": 206
       },
       "fieldConfig": {
         "defaults": {
@@ -4293,12 +4368,12 @@
         "type": "prometheus",
         "uid": "${datasource}"
       },
-      "description": "How old events are when the dead-letter worker finally delivers them (created → delivery). At least 600 s by design (10-minute threshold); higher means events waited several retry rounds.",
+      "description": "How old events are when the dead-letter worker finally delivers them (created \u2192 delivery). At least 600 s by design (10-minute threshold); higher means events waited several retry rounds.",
       "gridPos": {
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 204
+        "y": 206
       },
       "fieldConfig": {
         "defaults": {
@@ -4359,7 +4434,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 212
+        "y": 214
       },
       "fieldConfig": {
         "defaults": {
@@ -4430,7 +4505,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 212
+        "y": 214
       },
       "fieldConfig": {
         "defaults": {
@@ -4511,7 +4586,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 220
+        "y": 222
       },
       "fieldConfig": {
         "defaults": {
@@ -4572,7 +4647,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 220
+        "y": 222
       },
       "fieldConfig": {
         "defaults": {
@@ -4633,7 +4708,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 228
+        "y": 230
       },
       "fieldConfig": {
         "defaults": {
@@ -4690,7 +4765,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 236
+        "y": 238
       },
       "panels": []
     },
@@ -4707,7 +4782,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 237
+        "y": 239
       },
       "fieldConfig": {
         "defaults": {
@@ -4768,7 +4843,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 237
+        "y": 239
       },
       "fieldConfig": {
         "defaults": {
@@ -4829,7 +4904,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 245
+        "y": 247
       },
       "fieldConfig": {
         "defaults": {
@@ -4886,7 +4961,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 253
+        "y": 255
       },
       "panels": []
     },
@@ -4903,7 +4978,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 254
+        "y": 256
       },
       "fieldConfig": {
         "defaults": {
@@ -4974,7 +5049,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 254
+        "y": 256
       },
       "fieldConfig": {
         "defaults": {
@@ -5055,7 +5130,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 262
+        "y": 264
       },
       "fieldConfig": {
         "defaults": {
@@ -5126,7 +5201,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 262
+        "y": 264
       },
       "fieldConfig": {
         "defaults": {
@@ -5207,7 +5282,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 270
+        "y": 272
       },
       "fieldConfig": {
         "defaults": {
@@ -5288,7 +5363,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 270
+        "y": 272
       },
       "fieldConfig": {
         "defaults": {
@@ -5369,7 +5444,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 278
+        "y": 280
       },
       "fieldConfig": {
         "defaults": {
@@ -5483,7 +5558,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 278
+        "y": 280
       },
       "fieldConfig": {
         "defaults": {
@@ -5575,7 +5650,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 286
+        "y": 288
       },
       "fieldConfig": {
         "defaults": {
@@ -5663,7 +5738,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 286
+        "y": 288
       },
       "fieldConfig": {
         "defaults": {
@@ -5734,7 +5809,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 294
+        "y": 296
       },
       "fieldConfig": {
         "defaults": {
@@ -5805,7 +5880,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 294
+        "y": 296
       },
       "fieldConfig": {
         "defaults": {
@@ -5872,7 +5947,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 302
+        "y": 304
       },
       "panels": []
     },
@@ -5889,7 +5964,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 303
+        "y": 305
       },
       "fieldConfig": {
         "defaults": {
@@ -5960,7 +6035,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 303
+        "y": 305
       },
       "fieldConfig": {
         "defaults": {
@@ -6031,7 +6106,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 311
+        "y": 313
       },
       "fieldConfig": {
         "defaults": {
@@ -6092,7 +6167,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 311
+        "y": 313
       },
       "fieldConfig": {
         "defaults": {
@@ -6153,7 +6228,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 319
+        "y": 321
       },
       "fieldConfig": {
         "defaults": {
@@ -6214,7 +6289,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 319
+        "y": 321
       },
       "fieldConfig": {
         "defaults": {
@@ -6275,7 +6350,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 327
+        "y": 329
       },
       "fieldConfig": {
         "defaults": {
@@ -6336,7 +6411,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 327
+        "y": 329
       },
       "fieldConfig": {
         "defaults": {
@@ -6397,7 +6472,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 335
+        "y": 337
       },
       "fieldConfig": {
         "defaults": {
