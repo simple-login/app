@@ -17,7 +17,7 @@ groups:
             relativeTimeRange:
               from: 600
               to: 0
-            datasourceUid: "ef2extxyzeigwc"
+            datasourceUid: "fcc09d1e-3027-4eb1-bb91-e2e097f4415b"
             model:
               refId: "A"
               expr: "min by (instance) (up{job=\"simplelogin-upcloud\", instance=~\"prod.*\"})"
@@ -57,7 +57,7 @@ groups:
             relativeTimeRange:
               from: 600
               to: 0
-            datasourceUid: "ef2extxyzeigwc"
+            datasourceUid: "fcc09d1e-3027-4eb1-bb91-e2e097f4415b"
             model:
               refId: "A"
               expr: "(count by (instance) (process_start_time_seconds{job=\"simplelogin-upcloud\", env=\"prod-proton\", container=~\"sl-email.*\"}) or count by (instance) (process_start_time_seconds{job=\"simplelogin-upcloud\", env=\"prod-proton\", container=~\"sl-email.*\"} offset 15m) * 0) / max_over_time((count by (instance) (process_start_time_seconds{job=\"simplelogin-upcloud\", env=\"prod-proton\", container=~\"sl-email.*\"}))[1h:1m])"
@@ -97,7 +97,7 @@ groups:
             relativeTimeRange:
               from: 600
               to: 0
-            datasourceUid: "ef2extxyzeigwc"
+            datasourceUid: "fcc09d1e-3027-4eb1-bb91-e2e097f4415b"
             model:
               refId: "A"
               expr: "max by (instance, group) (label_replace(changes(process_start_time_seconds{job=\"simplelogin-upcloud\", env=\"prod-proton\"}[15m]), \"group\", \"$1\", \"container\", \"(sl-[a-z-]+?)(-[0-9]+)?\"))"
@@ -142,7 +142,7 @@ groups:
             relativeTimeRange:
               from: 600
               to: 0
-            datasourceUid: "ef2extxyzeigwc"
+            datasourceUid: "fcc09d1e-3027-4eb1-bb91-e2e097f4415b"
             model:
               refId: "A"
               expr: "sum(rate(simplelogin_custom_event_httpresponsestatus_total{job=\"simplelogin-upcloud\", env=\"prod-proton\", container=~\"sl-app.*\", code=~\"5..\"}[5m])) / sum(rate(simplelogin_custom_event_httpresponsestatus_total{job=\"simplelogin-upcloud\", env=\"prod-proton\", container=~\"sl-app.*\"}[5m])) and on() sum(increase(simplelogin_custom_event_httpresponsestatus_total{job=\"simplelogin-upcloud\", env=\"prod-proton\", container=~\"sl-app.*\", code=~\"5..\"}[5m])) > 5"
@@ -182,7 +182,7 @@ groups:
             relativeTimeRange:
               from: 600
               to: 0
-            datasourceUid: "ef2extxyzeigwc"
+            datasourceUid: "fcc09d1e-3027-4eb1-bb91-e2e097f4415b"
             model:
               refId: "A"
               expr: "sum(rate(simplelogin_custom_event_httpresponsestatus_total{job=\"simplelogin-upcloud\", env=\"prod-proton\", container=~\"sl-partner-api.*\", code=~\"5..\"}[5m])) / sum(rate(simplelogin_custom_event_httpresponsestatus_total{job=\"simplelogin-upcloud\", env=\"prod-proton\", container=~\"sl-partner-api.*\"}[5m])) and on() sum(increase(simplelogin_custom_event_httpresponsestatus_total{job=\"simplelogin-upcloud\", env=\"prod-proton\", container=~\"sl-partner-api.*\", code=~\"5..\"}[5m])) > 5"
@@ -222,7 +222,7 @@ groups:
             relativeTimeRange:
               from: 600
               to: 0
-            datasourceUid: "ef2extxyzeigwc"
+            datasourceUid: "fcc09d1e-3027-4eb1-bb91-e2e097f4415b"
             model:
               refId: "A"
               expr: "sum(rate(simplelogin_custom_event_httpresponsestatus_total{job=\"simplelogin-upcloud\", env=\"prod-proton\", container=~\"sl-app.*\"}[5m]))"
@@ -262,7 +262,7 @@ groups:
             relativeTimeRange:
               from: 600
               to: 0
-            datasourceUid: "ef2extxyzeigwc"
+            datasourceUid: "fcc09d1e-3027-4eb1-bb91-e2e097f4415b"
             model:
               refId: "A"
               expr: "sum(rate(simplelogin_custom_event_httpresponsestatus_total{job=\"simplelogin-upcloud\", env=\"prod-proton\", container=~\"sl-partner-api.*\"}[5m]))"
@@ -307,7 +307,7 @@ groups:
             relativeTimeRange:
               from: 600
               to: 0
-            datasourceUid: "ef2extxyzeigwc"
+            datasourceUid: "fcc09d1e-3027-4eb1-bb91-e2e097f4415b"
             model:
               refId: "A"
               expr: "sum(rate(simplelogin_custom_number_incoming_email_count{job=\"simplelogin-upcloud\", env=\"prod-proton\", container=~\"sl-email.*\"}[5m]))"
@@ -347,7 +347,7 @@ groups:
             relativeTimeRange:
               from: 600
               to: 0
-            datasourceUid: "ef2extxyzeigwc"
+            datasourceUid: "fcc09d1e-3027-4eb1-bb91-e2e097f4415b"
             model:
               refId: "A"
               expr: "sum by (instance) (rate(simplelogin_custom_number_incoming_email_count{job=\"simplelogin-upcloud\", env=\"prod-proton\", container=~\"sl-email.*\"}[10m]))"
@@ -387,7 +387,7 @@ groups:
             relativeTimeRange:
               from: 600
               to: 0
-            datasourceUid: "ef2extxyzeigwc"
+            datasourceUid: "fcc09d1e-3027-4eb1-bb91-e2e097f4415b"
             model:
               refId: "A"
               expr: "sum(rate(simplelogin_custom_email_handler_time_sum{job=\"simplelogin-upcloud\", env=\"prod-proton\", container=~\"sl-email.*\"}[5m])) / sum(rate(simplelogin_custom_email_handler_time_count{job=\"simplelogin-upcloud\", env=\"prod-proton\", container=~\"sl-email.*\"}[5m]))"
@@ -432,7 +432,7 @@ groups:
             relativeTimeRange:
               from: 600
               to: 0
-            datasourceUid: "ef2extxyzeigwc"
+            datasourceUid: "fcc09d1e-3027-4eb1-bb91-e2e097f4415b"
             model:
               refId: "A"
               expr: "sum by (instance) (rate(simplelogin_custom_event_smtperror_total{job=\"simplelogin-upcloud\", env=\"prod-proton\"}[5m])) / sum by (instance) (rate(simplelogin_custom_smtp_sending_time_count{job=\"simplelogin-upcloud\", env=\"prod-proton\"}[5m]))"
@@ -472,7 +472,7 @@ groups:
             relativeTimeRange:
               from: 600
               to: 0
-            datasourceUid: "ef2extxyzeigwc"
+            datasourceUid: "fcc09d1e-3027-4eb1-bb91-e2e097f4415b"
             model:
               refId: "A"
               expr: "sum by (instance) (rate(simplelogin_custom_smtp_servers_tried_sum{job=\"simplelogin-upcloud\", env=\"prod-proton\"}[5m])) / sum by (instance) (rate(simplelogin_custom_smtp_servers_tried_count{job=\"simplelogin-upcloud\", env=\"prod-proton\"}[5m]))"
@@ -512,7 +512,7 @@ groups:
             relativeTimeRange:
               from: 600
               to: 0
-            datasourceUid: "ef2extxyzeigwc"
+            datasourceUid: "fcc09d1e-3027-4eb1-bb91-e2e097f4415b"
             model:
               refId: "A"
               expr: "sum by (instance) (rate(simplelogin_custom_smtp_connection_time_sum{job=\"simplelogin-upcloud\", env=\"prod-proton\"}[5m])) / sum by (instance) (rate(simplelogin_custom_smtp_connection_time_count{job=\"simplelogin-upcloud\", env=\"prod-proton\"}[5m]))"
@@ -552,7 +552,7 @@ groups:
             relativeTimeRange:
               from: 600
               to: 0
-            datasourceUid: "ef2extxyzeigwc"
+            datasourceUid: "fcc09d1e-3027-4eb1-bb91-e2e097f4415b"
             model:
               refId: "A"
               expr: "sum(rate(simplelogin_custom_event_pgpencrypt_total{job=\"simplelogin-upcloud\", env=\"prod-proton\", success=\"fail\"}[5m])) / sum(rate(simplelogin_custom_event_pgpencrypt_total{job=\"simplelogin-upcloud\", env=\"prod-proton\"}[5m]))"
@@ -597,7 +597,7 @@ groups:
             relativeTimeRange:
               from: 600
               to: 0
-            datasourceUid: "ef2extxyzeigwc"
+            datasourceUid: "fcc09d1e-3027-4eb1-bb91-e2e097f4415b"
             model:
               refId: "A"
               expr: "(sum(rate(simplelogin_custom_sync_event_processed_count{job=\"simplelogin-upcloud\", env=\"prod-proton\"}[15m])) or vector(0)) / sum(rate(simplelogin_custom_event_eventstoredtodb_total{job=\"simplelogin-upcloud\", env=\"prod-proton\"}[15m]))"
@@ -637,7 +637,7 @@ groups:
             relativeTimeRange:
               from: 600
               to: 0
-            datasourceUid: "ef2extxyzeigwc"
+            datasourceUid: "fcc09d1e-3027-4eb1-bb91-e2e097f4415b"
             model:
               refId: "A"
               expr: "sum(rate(simplelogin_custom_sync_event_elapsed_time_sum{job=\"simplelogin-upcloud\", env=\"prod-proton\"}[5m])) / sum(rate(simplelogin_custom_sync_event_elapsed_time_count{job=\"simplelogin-upcloud\", env=\"prod-proton\"}[5m]))"
@@ -677,7 +677,7 @@ groups:
             relativeTimeRange:
               from: 600
               to: 0
-            datasourceUid: "ef2extxyzeigwc"
+            datasourceUid: "fcc09d1e-3027-4eb1-bb91-e2e097f4415b"
             model:
               refId: "A"
               expr: "60 * sum(rate(simplelogin_custom_sync_event_failed_count{job=\"simplelogin-upcloud\", env=\"prod-proton\"}[5m]))"
@@ -717,7 +717,7 @@ groups:
             relativeTimeRange:
               from: 600
               to: 0
-            datasourceUid: "ef2extxyzeigwc"
+            datasourceUid: "fcc09d1e-3027-4eb1-bb91-e2e097f4415b"
             model:
               refId: "A"
               expr: "60 * sum(rate(simplelogin_custom_event_eventsenttopartner_total{job=\"simplelogin-upcloud\", env=\"prod-proton\", http_code!~\"2..\"}[5m]))"
@@ -757,7 +757,7 @@ groups:
             relativeTimeRange:
               from: 600
               to: 0
-            datasourceUid: "ef2extxyzeigwc"
+            datasourceUid: "fcc09d1e-3027-4eb1-bb91-e2e097f4415b"
             model:
               refId: "A"
               expr: "60 * sum(rate(simplelogin_custom_event_jobprocessed_total{job=\"simplelogin-upcloud\", env=\"prod-proton\", result=\"error\"}[5m]))"
@@ -797,7 +797,7 @@ groups:
             relativeTimeRange:
               from: 600
               to: 0
-            datasourceUid: "ef2extxyzeigwc"
+            datasourceUid: "fcc09d1e-3027-4eb1-bb91-e2e097f4415b"
             model:
               refId: "A"
               expr: "60 * sum(rate(simplelogin_custom_event_processjob_total{job=\"simplelogin-upcloud\", env=\"prod-proton\"}[10m]))"
@@ -842,7 +842,7 @@ groups:
             relativeTimeRange:
               from: 600
               to: 0
-            datasourceUid: "ef2extxyzeigwc"
+            datasourceUid: "fcc09d1e-3027-4eb1-bb91-e2e097f4415b"
             model:
               refId: "A"
               expr: "max by (instance) (simplelogin_pgdog_cl_waiting{job=\"simplelogin-upcloud\", env=\"prod-proton\", container=~\"sl-pgdog\"})"
@@ -882,7 +882,7 @@ groups:
             relativeTimeRange:
               from: 600
               to: 0
-            datasourceUid: "ef2extxyzeigwc"
+            datasourceUid: "fcc09d1e-3027-4eb1-bb91-e2e097f4415b"
             model:
               refId: "A"
               expr: "60 * (sum by (instance) (rate(simplelogin_pgdog_total_server_errors{job=\"simplelogin-upcloud\", env=\"prod-proton\", container=~\"sl-pgdog\"}[5m])) + sum by (instance) (rate(simplelogin_pgdog_total_checkout_timeouts{job=\"simplelogin-upcloud\", env=\"prod-proton\", container=~\"sl-pgdog\"}[5m])))"
@@ -922,7 +922,7 @@ groups:
             relativeTimeRange:
               from: 600
               to: 0
-            datasourceUid: "ef2extxyzeigwc"
+            datasourceUid: "fcc09d1e-3027-4eb1-bb91-e2e097f4415b"
             model:
               refId: "A"
               expr: "max by (instance) (simplelogin_pgdog_banned{job=\"simplelogin-upcloud\", env=\"prod-proton\", container=~\"sl-pgdog\"})"
@@ -967,7 +967,7 @@ groups:
             relativeTimeRange:
               from: 600
               to: 0
-            datasourceUid: "ef2extxyzeigwc"
+            datasourceUid: "fcc09d1e-3027-4eb1-bb91-e2e097f4415b"
             model:
               refId: "A"
               expr: "max by (instance, path) (simplelogin_host_disk_used_percent{job=\"simplelogin-upcloud\", env=\"prod-proton\"})"
@@ -1007,7 +1007,7 @@ groups:
             relativeTimeRange:
               from: 600
               to: 0
-            datasourceUid: "ef2extxyzeigwc"
+            datasourceUid: "fcc09d1e-3027-4eb1-bb91-e2e097f4415b"
             model:
               refId: "A"
               expr: "max by (instance, path) (simplelogin_host_disk_used_percent{job=\"simplelogin-upcloud\", env=\"prod-proton\"})"
@@ -1047,7 +1047,7 @@ groups:
             relativeTimeRange:
               from: 600
               to: 0
-            datasourceUid: "ef2extxyzeigwc"
+            datasourceUid: "fcc09d1e-3027-4eb1-bb91-e2e097f4415b"
             model:
               refId: "A"
               expr: "max by (instance, path) (predict_linear(simplelogin_host_disk_free{job=\"simplelogin-upcloud\", env=\"prod-proton\"}[6h], 86400))"
@@ -1087,7 +1087,7 @@ groups:
             relativeTimeRange:
               from: 600
               to: 0
-            datasourceUid: "ef2extxyzeigwc"
+            datasourceUid: "fcc09d1e-3027-4eb1-bb91-e2e097f4415b"
             model:
               refId: "A"
               expr: "max by (instance) (simplelogin_host_mem_used_percent{job=\"simplelogin-upcloud\", env=\"prod-proton\"})"
@@ -1127,7 +1127,7 @@ groups:
             relativeTimeRange:
               from: 600
               to: 0
-            datasourceUid: "ef2extxyzeigwc"
+            datasourceUid: "fcc09d1e-3027-4eb1-bb91-e2e097f4415b"
             model:
               refId: "A"
               expr: "max by (instance) (simplelogin_host_cpu_usage_active{job=\"simplelogin-upcloud\", env=\"prod-proton\", cpu=\"cpu-total\"})"
@@ -1167,7 +1167,7 @@ groups:
             relativeTimeRange:
               from: 600
               to: 0
-            datasourceUid: "ef2extxyzeigwc"
+            datasourceUid: "fcc09d1e-3027-4eb1-bb91-e2e097f4415b"
             model:
               refId: "A"
               expr: "max by (instance) (simplelogin_host_cpu_usage_iowait{job=\"simplelogin-upcloud\", env=\"prod-proton\", cpu=\"cpu-total\"})"

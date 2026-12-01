@@ -21,7 +21,7 @@ from pathlib import Path
 
 OUT_DIR = Path(__file__).parent
 DASHBOARD_UID = "simplelogin-alerts"
-DATASOURCE_UID = "ef2extxyzeigwc"  # promext
+DATASOURCE_UID = "fcc09d1e-3027-4eb1-bb91-e2e097f4415b"  # Mimir Global
 FOLDER = "SimpleLogin"
 RULE_ENV = "prod-proton"
 
@@ -798,8 +798,8 @@ def build():
                     "label": "Datasource",
                     "type": "datasource",
                     "query": "prometheus",
-                    "regex": "promext.*",
-                    "current": {"text": "promext", "value": DATASOURCE_UID},
+                    "regex": "/^Mimir/",
+                    "current": {"text": "Mimir Global", "value": DATASOURCE_UID},
                     "hide": 0,
                 },
                 {

@@ -21,10 +21,10 @@
         "type": "datasource",
         "query": "prometheus",
         "current": {
-          "text": "promext",
-          "value": "ef2extxyzeigwc"
+          "text": "Mimir Global",
+          "value": "fcc09d1e-3027-4eb1-bb91-e2e097f4415b"
         },
-        "regex": "promext.*",
+        "regex": "/^Mimir/",
         "hide": 0
       },
       {
