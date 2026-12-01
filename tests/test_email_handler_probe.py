@@ -23,7 +23,7 @@ from app.email_probe import (
     database_check,
 )
 from email_handler import MailHandler
-from scripts.smtp_probe import load_config, probe
+from scripts.smtp_probe import load_config, main, probe
 
 HEALTH_ADDRESS = config.EMAIL_HANDLER_HEALTH_ADDRESS
 READY_ADDRESS = config.EMAIL_HANDLER_READY_ADDRESS
@@ -326,3 +326,58 @@ def test_probe_script_reads_addresses_from_config_file(tmp_path, monkeypatch):
     load_config()
 
     assert os.environ["EMAIL_HANDLER_READY_ADDRESS"] == "r@custom.test"
+
+
+class SlowEmailHandler(MailHandler):
+    """MailHandler with the real DATA stage, processing each email for 1s."""
+
+    def __init__(self) -> None:
+        super().__init__(readiness=ReadinessChecker(lambda: None, timeout=0.5))
+        self.processing = threading.Event()
+
+    def _handle(self, envelope, msg) -> str:
+        self.processing.set()
+        time.sleep(1)
+        return "250 OK"
+
+
+def _probe_during_email(mode: str, extra_args: List[str]) -> int:
+    handler = SlowEmailHandler()
+    for controller in _start(handler):
+
+        def deliver() -> None:
+            with smtplib.SMTP(controller.hostname, controller.port, timeout=5) as smtp:
+                smtp.sendmail(
+                    "a@example.com", ["real@example.com"], "Subject: x\r\n\r\nb\r\n"
+                )
+
+        sender = threading.Thread(target=deliver)
+        sender.start()
+        assert handler.processing.wait(5)
+        try:
+            return main(
+                [mode, "--host", controller.hostname, "--port", str(controller.port)]
+                + extra_args
+            )
+        finally:
+            sender.join(5)
+
+
+def test_ready_probe_waits_for_in_flight_email_within_env_timeout(monkeypatch):
+    monkeypatch.setenv("EMAIL_HANDLER_READY_PROBE_TIMEOUT", "3")
+    assert _probe_during_email("ready", []) == 0
+
+
+def test_ready_probe_fails_when_env_timeout_is_shorter_than_email(monkeypatch):
+    monkeypatch.setenv("EMAIL_HANDLER_READY_PROBE_TIMEOUT", "0.3")
+    assert _probe_during_email("ready", []) == 1
+
+
+def test_ready_probe_timeout_flag_overrides_env(monkeypatch):
+    monkeypatch.setenv("EMAIL_HANDLER_READY_PROBE_TIMEOUT", "0.3")
+    assert _probe_during_email("ready", ["--timeout", "3"]) == 0
+
+
+def test_health_probe_ignores_ready_timeout_env(monkeypatch):
+    monkeypatch.setenv("EMAIL_HANDLER_READY_PROBE_TIMEOUT", "0.3")
+    assert _probe_during_email("health", []) == 0
