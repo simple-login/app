@@ -890,3 +890,31 @@ def test_forward_does_not_unmask_other_user_message_id(flask_client):
     assert sent[0].msg[headers.IN_REPLY_TO] == sl_id
     assert sl_id in str(sent[0].msg[headers.REFERENCES])
     assert original_id not in sent[0].msg.as_string()
+
+
+def test_forward_unexpected_send_error_drops_email_log(flask_client, monkeypatch):
+    user = create_new_user()
+    alias = Alias.create_new_random(user)
+    Session.commit()
+    alias_id = alias.id
+
+    def failing_sendmail(*args, **kwargs):
+        raise ConnectionResetError("connection reset by peer")
+
+    monkeypatch.setattr(email_handler, "sl_sendmail", failing_sendmail)
+
+    msg = EmailMessage()
+    msg[headers.FROM] = "somewhere@rainbow.com"
+    msg[headers.TO] = alias.email
+    msg[headers.SUBJECT] = random_string()
+    envelope = Envelope()
+    envelope.mail_from = "somewhere@rainbow.com"
+    envelope.rcpt_tos = [alias.email]
+
+    # handle_DATA answers 421 for unexpected errors, so Postfix retries: the
+    # failed attempt must not leave an EmailLog behind or the retry duplicates it
+    with pytest.raises(ConnectionResetError):
+        email_handler.handle(envelope, msg)
+
+    Session.rollback()
+    assert EmailLog.filter_by(alias_id=alias_id).count() == 0
