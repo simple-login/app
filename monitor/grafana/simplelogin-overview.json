@@ -1042,7 +1042,7 @@
       "description": "",
       "gridPos": {
         "h": 8,
-        "w": 8,
+        "w": 12,
         "x": 0,
         "y": 16
       },
@@ -1113,8 +1113,8 @@
       "description": "",
       "gridPos": {
         "h": 8,
-        "w": 8,
-        "x": 8,
+        "w": 12,
+        "x": 12,
         "y": 16
       },
       "fieldConfig": {
@@ -1174,9 +1174,9 @@
       "description": "Default histogram buckets (5ms..10s): anything above 10s reads as 10s.",
       "gridPos": {
         "h": 8,
-        "w": 8,
-        "x": 16,
-        "y": 16
+        "w": 12,
+        "x": 0,
+        "y": 24
       },
       "fieldConfig": {
         "defaults": {
@@ -1255,8 +1255,8 @@
       "description": "",
       "gridPos": {
         "h": 8,
-        "w": 8,
-        "x": 0,
+        "w": 12,
+        "x": 12,
         "y": 24
       },
       "fieldConfig": {
@@ -1316,9 +1316,9 @@
       "description": "",
       "gridPos": {
         "h": 8,
-        "w": 8,
-        "x": 8,
-        "y": 24
+        "w": 12,
+        "x": 0,
+        "y": 32
       },
       "fieldConfig": {
         "defaults": {
@@ -1377,9 +1377,9 @@
       "description": "",
       "gridPos": {
         "h": 8,
-        "w": 8,
-        "x": 16,
-        "y": 24
+        "w": 12,
+        "x": 12,
+        "y": 32
       },
       "fieldConfig": {
         "defaults": {
@@ -1438,9 +1438,9 @@
       "description": ">1 means the first postfix relay failed and a fallback was used.",
       "gridPos": {
         "h": 8,
-        "w": 8,
+        "w": 12,
         "x": 0,
-        "y": 32
+        "y": 40
       },
       "fieldConfig": {
         "defaults": {
@@ -1499,9 +1499,9 @@
       "description": "",
       "gridPos": {
         "h": 8,
-        "w": 8,
-        "x": 8,
-        "y": 32
+        "w": 12,
+        "x": 12,
+        "y": 40
       },
       "fieldConfig": {
         "defaults": {
@@ -1560,9 +1560,9 @@
       "description": "",
       "gridPos": {
         "h": 8,
-        "w": 8,
-        "x": 16,
-        "y": 32
+        "w": 12,
+        "x": 0,
+        "y": 48
       },
       "fieldConfig": {
         "defaults": {
@@ -1631,9 +1631,9 @@
       "description": "",
       "gridPos": {
         "h": 8,
-        "w": 8,
-        "x": 0,
-        "y": 40
+        "w": 12,
+        "x": 12,
+        "y": 48
       },
       "fieldConfig": {
         "defaults": {
@@ -1692,9 +1692,9 @@
       "description": "",
       "gridPos": {
         "h": 8,
-        "w": 8,
-        "x": 8,
-        "y": 40
+        "w": 12,
+        "x": 0,
+        "y": 56
       },
       "fieldConfig": {
         "defaults": {
@@ -1753,9 +1753,9 @@
       "description": "",
       "gridPos": {
         "h": 8,
-        "w": 8,
-        "x": 16,
-        "y": 40
+        "w": 12,
+        "x": 12,
+        "y": 56
       },
       "fieldConfig": {
         "defaults": {
@@ -1814,9 +1814,9 @@
       "description": "",
       "gridPos": {
         "h": 8,
-        "w": 8,
+        "w": 12,
         "x": 0,
-        "y": 48
+        "y": 64
       },
       "fieldConfig": {
         "defaults": {
@@ -1895,9 +1895,9 @@
       "description": "",
       "gridPos": {
         "h": 8,
-        "w": 8,
-        "x": 8,
-        "y": 48
+        "w": 12,
+        "x": 12,
+        "y": 64
       },
       "fieldConfig": {
         "defaults": {
@@ -1976,9 +1976,9 @@
       "description": "",
       "gridPos": {
         "h": 8,
-        "w": 8,
-        "x": 16,
-        "y": 48
+        "w": 12,
+        "x": 0,
+        "y": 72
       },
       "fieldConfig": {
         "defaults": {
@@ -2027,6 +2027,656 @@
       ]
     },
     {
+      "type": "timeseries",
+      "title": "Incoming emails /s: today vs 1 day vs 1 week ago",
+      "id": 99,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "Total incoming emails/s now, compared with the same time yesterday and one week ago (`offset 1d` / `offset 1w`).",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 72
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 0,
+            "showPoints": "never",
+            "spanNulls": true
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "mean",
+            "max"
+          ],
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "sum(rate(simplelogin_custom_number_incoming_email_count{job=\"simplelogin-upcloud\", env=\"$env\", instance=~\"$instance\", container=~\"sl-email.*\"}[$__rate_interval]))",
+          "refId": "A",
+          "range": true,
+          "legendFormat": "today"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "sum(rate(simplelogin_custom_number_incoming_email_count{job=\"simplelogin-upcloud\", env=\"$env\", instance=~\"$instance\", container=~\"sl-email.*\"}[$__rate_interval] offset 1d))",
+          "refId": "B",
+          "range": true,
+          "legendFormat": "-1d"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "sum(rate(simplelogin_custom_number_incoming_email_count{job=\"simplelogin-upcloud\", env=\"$env\", instance=~\"$instance\", container=~\"sl-email.*\"}[$__rate_interval] offset 1w))",
+          "refId": "C",
+          "range": true,
+          "legendFormat": "-1w"
+        }
+      ]
+    },
+    {
+      "type": "row",
+      "title": "Policy server (sl-policyserver)",
+      "id": 90,
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 80
+      },
+      "panels": []
+    },
+    {
+      "type": "timeseries",
+      "title": "Policy decisions /min by result",
+      "id": 91,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "Every Postfix policy delegation request (one per RCPT TO) answered by `sl-policyserver`, split by the final action: `Ok` (accept), `Reject` (5xx, the recipient is refused) or `Defer` (4xx, the sender is asked to retry later). Stacked: the top is the total. Source: `EmailPolicyApplied` event.",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 81
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 40,
+            "showPoints": "never",
+            "spanNulls": true,
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            }
+          },
+          "min": 0
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Ok"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "green"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Reject"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "red"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Defer"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "orange"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "mean",
+            "max"
+          ],
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "60 * sum by (policy) (rate(simplelogin_custom_event_emailpolicyapplied_total{job=\"simplelogin-upcloud\", env=\"$env\", instance=~\"$instance\", container=~\"sl-policyserver.*\"}[$__rate_interval]))",
+          "refId": "A",
+          "range": true,
+          "legendFormat": "{{policy}}"
+        }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "Policy decisions /min per node",
+      "id": 92,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "Policy requests answered per node, all results together. A node dropping to 0 while others keep going means Postfix on that node is no longer reaching its policy server (or no mail arrives there).",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 81
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 40,
+            "showPoints": "never",
+            "spanNulls": true,
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            }
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "mean",
+            "max"
+          ],
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "60 * sum by (node) (rate(simplelogin_custom_event_emailpolicyapplied_total{job=\"simplelogin-upcloud\", env=\"$env\", instance=~\"$instance\", container=~\"sl-policyserver.*\"}[$__rate_interval]))",
+          "refId": "A",
+          "range": true,
+          "legendFormat": "{{node}}"
+        }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "Rejects & defers /min by checker & reason",
+      "id": 93,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "Non-Ok decisions only, split by the checker that took the decision (`UserChecker`: alias/user exists, is enabled, not rate limited; `VerpRecipientChecker`: bounce/VERP address is valid; `UnsubscribeChecker`) and the reason (`Reject`, `DeferRateLimit`, ...). A jump in `DeferRateLimit` means senders are hitting the per-alias rate limit.",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 89
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": true
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "mean",
+            "max"
+          ],
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "60 * sum by (checker, policy, reason) (rate(simplelogin_custom_event_emailpolicyapplied_total{job=\"simplelogin-upcloud\", env=\"$env\", instance=~\"$instance\", container=~\"sl-policyserver.*\", policy!=\"Ok\"}[$__rate_interval]))",
+          "refId": "A",
+          "range": true,
+          "legendFormat": "{{checker}} {{policy}} ({{reason}})"
+        }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "Reject & defer share per node",
+      "id": 94,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "Share of policy requests that were rejected or deferred, per node. Normally around 4% reject and about 1% defer. A sudden rise on every node usually means a spam wave against non-existent aliases; a rise on one node only points at that node.",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 89
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": true
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "mean",
+            "max"
+          ],
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "sum by (node) (rate(simplelogin_custom_event_emailpolicyapplied_total{job=\"simplelogin-upcloud\", env=\"$env\", instance=~\"$instance\", container=~\"sl-policyserver.*\", policy=\"Reject\"}[$__rate_interval])) / sum by (node) (rate(simplelogin_custom_event_emailpolicyapplied_total{job=\"simplelogin-upcloud\", env=\"$env\", instance=~\"$instance\", container=~\"sl-policyserver.*\"}[$__rate_interval]))",
+          "refId": "A",
+          "range": true,
+          "legendFormat": "{{node}} reject"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "sum by (node) (rate(simplelogin_custom_event_emailpolicyapplied_total{job=\"simplelogin-upcloud\", env=\"$env\", instance=~\"$instance\", container=~\"sl-policyserver.*\", policy=\"Defer\"}[$__rate_interval])) / sum by (node) (rate(simplelogin_custom_event_emailpolicyapplied_total{job=\"simplelogin-upcloud\", env=\"$env\", instance=~\"$instance\", container=~\"sl-policyserver.*\"}[$__rate_interval]))",
+          "refId": "B",
+          "range": true,
+          "legendFormat": "{{node}} defer"
+        }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "Avg policy check time per node",
+      "id": 95,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "Average time `sl-policyserver` takes to answer one policy request (`policy_server_elapsed` sum / count). Postfix waits for this answer during the SMTP dialogue, so it adds directly to the time remote servers spend talking to us.",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 97
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": true
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "mean",
+            "max"
+          ],
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "sum by (node) (rate(simplelogin_custom_policy_server_elapsed_seconds_sum{job=\"simplelogin-upcloud\", env=\"$env\", instance=~\"$instance\", container=~\"sl-policyserver.*\"}[$__rate_interval])) / sum by (node) (rate(simplelogin_custom_policy_server_elapsed_seconds_count{job=\"simplelogin-upcloud\", env=\"$env\", instance=~\"$instance\", container=~\"sl-policyserver.*\"}[$__rate_interval]))",
+          "refId": "A",
+          "range": true,
+          "legendFormat": "{{node}}"
+        }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "Policy check time percentiles",
+      "id": 96,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "p50 / p95 / p99 over all nodes, from the `policy_server_elapsed` histogram. Buckets are the client defaults (5ms ... 10s) and almost every request falls in the 100-250ms bucket, so p95/p99 are interpolated inside that bucket and sit just below 250ms; the average on the left is exact.",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 97
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": true
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "mean",
+            "max"
+          ],
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "histogram_quantile(0.5, sum by (le) (rate(simplelogin_custom_policy_server_elapsed_seconds_bucket{job=\"simplelogin-upcloud\", env=\"$env\", instance=~\"$instance\", container=~\"sl-policyserver.*\"}[$__rate_interval])))",
+          "refId": "A",
+          "range": true,
+          "legendFormat": "p50"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(simplelogin_custom_policy_server_elapsed_seconds_bucket{job=\"simplelogin-upcloud\", env=\"$env\", instance=~\"$instance\", container=~\"sl-policyserver.*\"}[$__rate_interval])))",
+          "refId": "B",
+          "range": true,
+          "legendFormat": "p95"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "histogram_quantile(0.99, sum by (le) (rate(simplelogin_custom_policy_server_elapsed_seconds_bucket{job=\"simplelogin-upcloud\", env=\"$env\", instance=~\"$instance\", container=~\"sl-policyserver.*\"}[$__rate_interval])))",
+          "refId": "C",
+          "range": true,
+          "legendFormat": "p99"
+        }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "Slow policy checks /min (> 250ms) per node",
+      "id": 97,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "Requests that took longer than 250ms (count minus the `le=\"0.25\"` bucket). Normally about 1% of requests. Postfix gives up on the policy service after its own timeout, so a sustained rise here is the early warning before mail starts being deferred.",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 105
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": true
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "mean",
+            "max"
+          ],
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "60 * (sum by (node) (rate(simplelogin_custom_policy_server_elapsed_seconds_count{job=\"simplelogin-upcloud\", env=\"$env\", instance=~\"$instance\", container=~\"sl-policyserver.*\"}[$__rate_interval])) - sum by (node) (rate(simplelogin_custom_policy_server_elapsed_seconds_bucket{job=\"simplelogin-upcloud\", env=\"$env\", instance=~\"$instance\", container=~\"sl-policyserver.*\", le=\"0.25\"}[$__rate_interval])))",
+          "refId": "A",
+          "range": true,
+          "legendFormat": "{{node}}"
+        }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "Policy decisions vs incoming emails",
+      "id": 98,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "Policy requests/s (one per recipient at SMTP time) next to emails handled/s by the email handler. They should move together. Policy requests going on while the email handler drops means mail is accepted by Postfix but not processed; the reverse means Postfix stopped consulting the policy server.",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 105
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": true
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "mean",
+            "max"
+          ],
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "sum(rate(simplelogin_custom_event_emailpolicyapplied_total{job=\"simplelogin-upcloud\", env=\"$env\", instance=~\"$instance\", container=~\"sl-policyserver.*\"}[$__rate_interval]))",
+          "refId": "A",
+          "range": true,
+          "legendFormat": "policy requests /s"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "sum(rate(simplelogin_custom_event_emailpolicyapplied_total{job=\"simplelogin-upcloud\", env=\"$env\", instance=~\"$instance\", container=~\"sl-policyserver.*\", policy=\"Ok\"}[$__rate_interval]))",
+          "refId": "B",
+          "range": true,
+          "legendFormat": "policy accepted /s"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "sum(rate(simplelogin_custom_number_incoming_email_count{job=\"simplelogin-upcloud\", env=\"$env\", instance=~\"$instance\", container=~\"sl-email.*\"}[$__rate_interval]))",
+          "refId": "C",
+          "range": true,
+          "legendFormat": "emails handled /s"
+        }
+      ]
+    },
+    {
       "type": "row",
       "title": "Web app (sl-app)",
       "id": 31,
@@ -2035,7 +2685,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 56
+        "y": 113
       },
       "panels": []
     },
@@ -2050,9 +2700,9 @@
       "description": "",
       "gridPos": {
         "h": 8,
-        "w": 8,
+        "w": 12,
         "x": 0,
-        "y": 57
+        "y": 114
       },
       "fieldConfig": {
         "defaults": {
@@ -2111,9 +2761,9 @@
       "description": "",
       "gridPos": {
         "h": 8,
-        "w": 8,
-        "x": 8,
-        "y": 57
+        "w": 12,
+        "x": 12,
+        "y": 114
       },
       "fieldConfig": {
         "defaults": {
@@ -2182,9 +2832,9 @@
       "description": "",
       "gridPos": {
         "h": 8,
-        "w": 8,
-        "x": 16,
-        "y": 57
+        "w": 12,
+        "x": 0,
+        "y": 122
       },
       "fieldConfig": {
         "defaults": {
@@ -2243,9 +2893,9 @@
       "description": "",
       "gridPos": {
         "h": 8,
-        "w": 8,
-        "x": 0,
-        "y": 65
+        "w": 12,
+        "x": 12,
+        "y": 122
       },
       "fieldConfig": {
         "defaults": {
@@ -2304,9 +2954,9 @@
       "description": "",
       "gridPos": {
         "h": 8,
-        "w": 8,
-        "x": 8,
-        "y": 65
+        "w": 12,
+        "x": 0,
+        "y": 130
       },
       "fieldConfig": {
         "defaults": {
@@ -2365,9 +3015,9 @@
       "description": "",
       "gridPos": {
         "h": 8,
-        "w": 8,
-        "x": 16,
-        "y": 65
+        "w": 12,
+        "x": 12,
+        "y": 130
       },
       "fieldConfig": {
         "defaults": {
@@ -2426,9 +3076,9 @@
       "description": "",
       "gridPos": {
         "h": 8,
-        "w": 8,
+        "w": 12,
         "x": 0,
-        "y": 73
+        "y": 138
       },
       "fieldConfig": {
         "defaults": {
@@ -2487,9 +3137,9 @@
       "description": "",
       "gridPos": {
         "h": 8,
-        "w": 8,
-        "x": 8,
-        "y": 73
+        "w": 12,
+        "x": 12,
+        "y": 138
       },
       "fieldConfig": {
         "defaults": {
@@ -2556,7 +3206,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 81
+        "y": 146
       },
       "panels": []
     },
@@ -2571,9 +3221,9 @@
       "description": "",
       "gridPos": {
         "h": 8,
-        "w": 8,
+        "w": 12,
         "x": 0,
-        "y": 82
+        "y": 147
       },
       "fieldConfig": {
         "defaults": {
@@ -2632,9 +3282,9 @@
       "description": "",
       "gridPos": {
         "h": 8,
-        "w": 8,
-        "x": 8,
-        "y": 82
+        "w": 12,
+        "x": 12,
+        "y": 147
       },
       "fieldConfig": {
         "defaults": {
@@ -2703,9 +3353,9 @@
       "description": "",
       "gridPos": {
         "h": 8,
-        "w": 8,
-        "x": 16,
-        "y": 82
+        "w": 12,
+        "x": 0,
+        "y": 155
       },
       "fieldConfig": {
         "defaults": {
@@ -2764,9 +3414,9 @@
       "description": "",
       "gridPos": {
         "h": 8,
-        "w": 8,
-        "x": 0,
-        "y": 90
+        "w": 12,
+        "x": 12,
+        "y": 155
       },
       "fieldConfig": {
         "defaults": {
@@ -2825,9 +3475,9 @@
       "description": "",
       "gridPos": {
         "h": 8,
-        "w": 8,
-        "x": 8,
-        "y": 90
+        "w": 12,
+        "x": 0,
+        "y": 163
       },
       "fieldConfig": {
         "defaults": {
@@ -2896,9 +3546,9 @@
       "description": "",
       "gridPos": {
         "h": 8,
-        "w": 8,
-        "x": 16,
-        "y": 90
+        "w": 12,
+        "x": 12,
+        "y": 163
       },
       "fieldConfig": {
         "defaults": {
@@ -2965,7 +3615,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 98
+        "y": 171
       },
       "panels": []
     },
@@ -2980,9 +3630,9 @@
       "description": "Events the real-time listener (`sl-event-listener-*`, Postgres LISTEN/NOTIFY) delivered to the partner with HTTP 200 and deleted. Events re-sent by the dead-letter worker are excluded (see the dead-letter panel). Stacked: the top of the stack is the total.",
       "gridPos": {
         "h": 8,
-        "w": 8,
+        "w": 12,
         "x": 0,
-        "y": 99
+        "y": 172
       },
       "fieldConfig": {
         "defaults": {
@@ -3041,9 +3691,9 @@
       "description": "Two ways a delivery attempt fails (the event stays in `sync_event` and is retried by the dead-letter worker after 10 min, up to 10 retries):\n- **rejected by partner**: the webhook answered something other than 200 (`retry_count` is incremented).\n- **exception**: the attempt raised (connection error, timeout, DB error...).\nShows 0 while the worker is processing and nothing failed.",
       "gridPos": {
         "h": 8,
-        "w": 8,
-        "x": 8,
-        "y": 99
+        "w": 12,
+        "x": 12,
+        "y": 172
       },
       "fieldConfig": {
         "defaults": {
@@ -3128,9 +3778,9 @@
       "description": "Events the dead-letter worker (`sl-dead-letter`) delivered successfully. These are events the listener missed or failed: still in `sync_event` 10 min after creation (or taken more than 10 min ago and not finished). A sustained rate here means the listener is losing NOTIFYs or failing.",
       "gridPos": {
         "h": 8,
-        "w": 8,
-        "x": 16,
-        "y": 99
+        "w": 12,
+        "x": 0,
+        "y": 180
       },
       "fieldConfig": {
         "defaults": {
@@ -3189,9 +3839,9 @@
       "description": "Whole-fleet balance. Delivered (listener + dead letter) should track *stored*. Note: *stored* only counts processes promext scrapes (sl-app, email handlers, partner API, job runner); events created by `cron.py` jobs are delivered but never counted as stored, so delivered > stored during cron batches is expected.",
       "gridPos": {
         "h": 8,
-        "w": 8,
-        "x": 0,
-        "y": 107
+        "w": 12,
+        "x": 12,
+        "y": 180
       },
       "fieldConfig": {
         "defaults": {
@@ -3321,9 +3971,9 @@
       "description": "`EventStoredToDb`: sync events created by the app processes, by event type. Excludes `cron.py` jobs (not scraped).",
       "gridPos": {
         "h": 8,
-        "w": 8,
-        "x": 8,
-        "y": 107
+        "w": 12,
+        "x": 0,
+        "y": 188
       },
       "fieldConfig": {
         "defaults": {
@@ -3382,9 +4032,9 @@
       "description": "`EventSentToPartner` by HTTP status returned by the partner webhook. Only 200 counts as success.",
       "gridPos": {
         "h": 8,
-        "w": 8,
-        "x": 16,
-        "y": 107
+        "w": 12,
+        "x": 12,
+        "y": 188
       },
       "fieldConfig": {
         "defaults": {
@@ -3443,9 +4093,9 @@
       "description": "Time to deliver one event to the partner webhook and delete it (`sync_event_process_time`), successful events only. Exact average from _sum/_count.",
       "gridPos": {
         "h": 8,
-        "w": 8,
+        "w": 12,
         "x": 0,
-        "y": 115
+        "y": 196
       },
       "fieldConfig": {
         "defaults": {
@@ -3504,9 +4154,9 @@
       "description": "Percentiles from the default histogram buckets (5 ms to 10 s): values above 10 s are capped at 10 s.",
       "gridPos": {
         "h": 8,
-        "w": 8,
-        "x": 8,
-        "y": 115
+        "w": 12,
+        "x": 12,
+        "y": 196
       },
       "fieldConfig": {
         "defaults": {
@@ -3575,9 +4225,9 @@
       "description": "`sync_event_elapsed_time` for the real-time listener: time from `created_at` to the start of delivery. Normally ~0.1 s. p95 is capped at 10 s by the buckets.",
       "gridPos": {
         "h": 8,
-        "w": 8,
-        "x": 16,
-        "y": 115
+        "w": 12,
+        "x": 0,
+        "y": 204
       },
       "fieldConfig": {
         "defaults": {
@@ -3646,9 +4296,9 @@
       "description": "How old events are when the dead-letter worker finally delivers them (created → delivery). At least 600 s by design (10-minute threshold); higher means events waited several retry rounds.",
       "gridPos": {
         "h": 8,
-        "w": 8,
-        "x": 0,
-        "y": 123
+        "w": 12,
+        "x": 12,
+        "y": 204
       },
       "fieldConfig": {
         "defaults": {
@@ -3707,9 +4357,9 @@
       "description": "`dead_letter_events_to_process`: how many stuck events each dead-letter loop found (only recorded when it found at least one). The worker polls every 30 s.",
       "gridPos": {
         "h": 8,
-        "w": 8,
-        "x": 8,
-        "y": 123
+        "w": 12,
+        "x": 0,
+        "y": 212
       },
       "fieldConfig": {
         "defaults": {
@@ -3778,9 +4428,9 @@
       "description": "Dead-letter deliveries / all deliveries. Should be close to 0: a high share means the real-time listener is missing or failing events.",
       "gridPos": {
         "h": 8,
-        "w": 8,
-        "x": 16,
-        "y": 123
+        "w": 12,
+        "x": 12,
+        "y": 212
       },
       "fieldConfig": {
         "defaults": {
@@ -3859,9 +4509,9 @@
       "description": "Process restarts of each listener / dead-letter worker (changes of process start time). A worker that disappears from the CPU and memory panels has stopped being scraped.",
       "gridPos": {
         "h": 8,
-        "w": 8,
+        "w": 12,
         "x": 0,
-        "y": 131
+        "y": 220
       },
       "fieldConfig": {
         "defaults": {
@@ -3920,9 +4570,9 @@
       "description": "CPU seconds/s (1 = one core).",
       "gridPos": {
         "h": 8,
-        "w": 8,
-        "x": 8,
-        "y": 131
+        "w": 12,
+        "x": 12,
+        "y": 220
       },
       "fieldConfig": {
         "defaults": {
@@ -3981,9 +4631,9 @@
       "description": "Resident memory of each listener / dead-letter process. Steady growth suggests a leak.",
       "gridPos": {
         "h": 8,
-        "w": 8,
-        "x": 16,
-        "y": 131
+        "w": 12,
+        "x": 0,
+        "y": 228
       },
       "fieldConfig": {
         "defaults": {
@@ -4040,7 +4690,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 139
+        "y": 236
       },
       "panels": []
     },
@@ -4055,9 +4705,9 @@
       "description": "",
       "gridPos": {
         "h": 8,
-        "w": 8,
+        "w": 12,
         "x": 0,
-        "y": 140
+        "y": 237
       },
       "fieldConfig": {
         "defaults": {
@@ -4116,9 +4766,9 @@
       "description": "",
       "gridPos": {
         "h": 8,
-        "w": 8,
-        "x": 8,
-        "y": 140
+        "w": 12,
+        "x": 12,
+        "y": 237
       },
       "fieldConfig": {
         "defaults": {
@@ -4177,9 +4827,9 @@
       "description": "",
       "gridPos": {
         "h": 8,
-        "w": 8,
-        "x": 16,
-        "y": 140
+        "w": 12,
+        "x": 0,
+        "y": 245
       },
       "fieldConfig": {
         "defaults": {
@@ -4236,7 +4886,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 148
+        "y": 253
       },
       "panels": []
     },
@@ -4251,9 +4901,9 @@
       "description": "",
       "gridPos": {
         "h": 8,
-        "w": 8,
+        "w": 12,
         "x": 0,
-        "y": 149
+        "y": 254
       },
       "fieldConfig": {
         "defaults": {
@@ -4322,9 +4972,9 @@
       "description": "Per host, database and role. sv_idle_xact is a subset of sv_active.",
       "gridPos": {
         "h": 8,
-        "w": 8,
-        "x": 8,
-        "y": 149
+        "w": 12,
+        "x": 12,
+        "y": 254
       },
       "fieldConfig": {
         "defaults": {
@@ -4403,9 +5053,9 @@
       "description": "",
       "gridPos": {
         "h": 8,
-        "w": 8,
-        "x": 16,
-        "y": 149
+        "w": 12,
+        "x": 0,
+        "y": 262
       },
       "fieldConfig": {
         "defaults": {
@@ -4474,9 +5124,9 @@
       "description": "",
       "gridPos": {
         "h": 8,
-        "w": 8,
-        "x": 0,
-        "y": 157
+        "w": 12,
+        "x": 12,
+        "y": 262
       },
       "fieldConfig": {
         "defaults": {
@@ -4555,9 +5205,9 @@
       "description": "",
       "gridPos": {
         "h": 8,
-        "w": 8,
-        "x": 8,
-        "y": 157
+        "w": 12,
+        "x": 0,
+        "y": 270
       },
       "fieldConfig": {
         "defaults": {
@@ -4636,9 +5286,9 @@
       "description": "",
       "gridPos": {
         "h": 8,
-        "w": 8,
-        "x": 16,
-        "y": 157
+        "w": 12,
+        "x": 12,
+        "y": 270
       },
       "fieldConfig": {
         "defaults": {
@@ -4717,9 +5367,9 @@
       "description": "Server connections pgdog holds open to each Postgres database and role (primary/replica), summed over the selected hosts. open = sv_active + sv_idle (sv_idle_xact is a subset of sv_active). Dashed line: the sum of the pools' max_connections, i.e. the most connections pgdog can open to that database/role.",
       "gridPos": {
         "h": 8,
-        "w": 8,
+        "w": 12,
         "x": 0,
-        "y": 165
+        "y": 278
       },
       "fieldConfig": {
         "defaults": {
@@ -4831,9 +5481,9 @@
       "description": "Per database and role, the highest pool usage across the selected hosts. open = (sv_active + sv_idle) / max_connections; active = sv_active / max_connections. When open sits at 100%, the pool cannot grow and new transactions queue (see waiting clients).",
       "gridPos": {
         "h": 8,
-        "w": 8,
-        "x": 8,
-        "y": 165
+        "w": 12,
+        "x": 12,
+        "y": 278
       },
       "fieldConfig": {
         "defaults": {
@@ -4923,9 +5573,9 @@
       "description": "Clients queued for a server connection (cl_waiting, summed over hosts) and the longest wait (maxwait, worst host, right axis) per database and role.",
       "gridPos": {
         "h": 8,
-        "w": 8,
-        "x": 16,
-        "y": 165
+        "w": 12,
+        "x": 0,
+        "y": 286
       },
       "fieldConfig": {
         "defaults": {
@@ -5011,9 +5661,9 @@
       "description": "Queries and transactions per second routed to each database and role, summed over the selected hosts.",
       "gridPos": {
         "h": 8,
-        "w": 8,
-        "x": 0,
-        "y": 173
+        "w": 12,
+        "x": 12,
+        "y": 286
       },
       "fieldConfig": {
         "defaults": {
@@ -5082,9 +5732,9 @@
       "description": "pgdog avg_query_time and avg_wait_time (ms), highest value across the selected hosts.",
       "gridPos": {
         "h": 8,
-        "w": 8,
-        "x": 8,
-        "y": 173
+        "w": 12,
+        "x": 0,
+        "y": 294
       },
       "fieldConfig": {
         "defaults": {
@@ -5153,9 +5803,9 @@
       "description": "Summed over the selected hosts.",
       "gridPos": {
         "h": 8,
-        "w": 8,
-        "x": 16,
-        "y": 173
+        "w": 12,
+        "x": 12,
+        "y": 294
       },
       "fieldConfig": {
         "defaults": {
@@ -5222,7 +5872,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 181
+        "y": 302
       },
       "panels": []
     },
@@ -5237,9 +5887,9 @@
       "description": "",
       "gridPos": {
         "h": 8,
-        "w": 8,
+        "w": 12,
         "x": 0,
-        "y": 182
+        "y": 303
       },
       "fieldConfig": {
         "defaults": {
@@ -5308,9 +5958,9 @@
       "description": "",
       "gridPos": {
         "h": 8,
-        "w": 8,
-        "x": 8,
-        "y": 182
+        "w": 12,
+        "x": 12,
+        "y": 303
       },
       "fieldConfig": {
         "defaults": {
@@ -5379,9 +6029,9 @@
       "description": "",
       "gridPos": {
         "h": 8,
-        "w": 8,
-        "x": 16,
-        "y": 182
+        "w": 12,
+        "x": 0,
+        "y": 311
       },
       "fieldConfig": {
         "defaults": {
@@ -5440,9 +6090,9 @@
       "description": "",
       "gridPos": {
         "h": 8,
-        "w": 8,
-        "x": 0,
-        "y": 190
+        "w": 12,
+        "x": 12,
+        "y": 311
       },
       "fieldConfig": {
         "defaults": {
@@ -5501,9 +6151,9 @@
       "description": "Sum of CPU seconds/s across the python processes of each container group (1 = one full core).",
       "gridPos": {
         "h": 8,
-        "w": 8,
-        "x": 8,
-        "y": 190
+        "w": 12,
+        "x": 0,
+        "y": 319
       },
       "fieldConfig": {
         "defaults": {
@@ -5562,9 +6212,9 @@
       "description": "",
       "gridPos": {
         "h": 8,
-        "w": 8,
-        "x": 16,
-        "y": 190
+        "w": 12,
+        "x": 12,
+        "y": 319
       },
       "fieldConfig": {
         "defaults": {
@@ -5623,9 +6273,9 @@
       "description": "Number of sl-email-* containers exporting metrics per host (replaces the NR smtp processes panel).",
       "gridPos": {
         "h": 8,
-        "w": 8,
+        "w": 12,
         "x": 0,
-        "y": 198
+        "y": 327
       },
       "fieldConfig": {
         "defaults": {
@@ -5684,9 +6334,9 @@
       "description": "",
       "gridPos": {
         "h": 8,
-        "w": 8,
-        "x": 8,
-        "y": 198
+        "w": 12,
+        "x": 12,
+        "y": 327
       },
       "fieldConfig": {
         "defaults": {
@@ -5745,9 +6395,9 @@
       "description": "",
       "gridPos": {
         "h": 8,
-        "w": 8,
-        "x": 16,
-        "y": 198
+        "w": 12,
+        "x": 0,
+        "y": 335
       },
       "fieldConfig": {
         "defaults": {
