@@ -1007,6 +1007,11 @@ def forward_email_to_mailbox(
             EmailLog.delete(email_log_id, commit=True)
             # so Postfix can retry
             return False, status.E407
+    except Exception:
+        # handle_DATA answers 421 so Postfix retries: drop this attempt's
+        # EmailLog or the retry leaves a duplicate behind
+        EmailLog.delete(email_log_id, commit=True)
+        raise
     else:
         Session.commit()
         return True, status.E200
