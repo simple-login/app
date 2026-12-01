@@ -14,7 +14,7 @@ from app.email_utils import (
     render,
     get_email_domain_part,
     add_dkim_signature,
-    create_transactional_verp_email,
+    commit_transactional_verp_email,
 )
 from app.handler.unsubscribe_encoder import (
     UnsubscribeData,
@@ -247,7 +247,7 @@ class UnsubscribeHandler:
         add_dkim_signature(msg, email_domain)
 
         sl_sendmail(
-            create_transactional_verp_email(to_email, email_domain),
+            commit_transactional_verp_email(to_email, email_domain),
             to_email,
             msg,
             retries=3,

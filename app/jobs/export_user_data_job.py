@@ -15,7 +15,7 @@ from app.constants import JobType
 from app.db import Session
 from app.email import headers
 from app.email_utils import (
-    create_transactional_verp_email,
+    commit_transactional_verp_email,
     render,
     add_dkim_signature,
     get_noreply_address,
@@ -155,7 +155,7 @@ class ExportUserDataJob:
         add_dkim_signature(msg, email_domain)
 
         sl_sendmail(
-            create_transactional_verp_email(to_email, email_domain),
+            commit_transactional_verp_email(to_email, email_domain),
             to_email,
             msg,
             ignore_smtp_error=False,
