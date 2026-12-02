@@ -1271,7 +1271,7 @@ def handle_reply(
             )
 
             # replace reverse alias by real address for all contacts
-            for reply_email, website_email in contact_query.values(
+            for reply_email, website_email in contact_query.with_entities(
                 Contact.reply_email, Contact.website_email
             ):
                 msg = replace(msg, reply_email, website_email)

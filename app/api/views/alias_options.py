@@ -6,7 +6,7 @@ from app.alias_suffix import get_alias_suffixes
 from app.api.base import api_bp, require_api_auth
 from app.db import Session
 from app.log import LOG
-from app.models import AliasUsedOn, Alias, User
+from app.models import AliasUsedOn, Alias
 from app.utils import convert_to_id
 
 
@@ -41,8 +41,10 @@ def options_v4():
     # recommendation alias if exist
     if hostname:
         # put the latest used alias first
+        # Don't select User: it isn't joined to the other tables, so it made a
+        # cartesian product with the whole users table
         q = (
-            Session.query(AliasUsedOn, Alias, User)
+            Session.query(AliasUsedOn, Alias)
             .filter(
                 AliasUsedOn.alias_id == Alias.id,
                 Alias.user_id == user.id,
@@ -53,7 +55,7 @@ def options_v4():
 
         r = q.first()
         if r:
-            _, alias, _ = r
+            _, alias = r
             LOG.d("found alias %s %s %s", alias, hostname, user)
             ret["recommendation"] = {"alias": alias.email, "hostname": hostname}
 
@@ -112,8 +114,10 @@ def options_v5():
     # recommendation alias if exist
     if hostname:
         # put the latest used alias first
+        # Don't select User: it isn't joined to the other tables, so it made a
+        # cartesian product with the whole users table
         q = (
-            Session.query(AliasUsedOn, Alias, User)
+            Session.query(AliasUsedOn, Alias)
             .filter(
                 AliasUsedOn.alias_id == Alias.id,
                 Alias.user_id == user.id,
@@ -124,7 +128,7 @@ def options_v5():
 
         r = q.first()
         if r:
-            _, alias, _ = r
+            _, alias = r
             LOG.d("found alias %s %s %s", alias, hostname, user)
             ret["recommendation"] = {"alias": alias.email, "hostname": hostname}
 

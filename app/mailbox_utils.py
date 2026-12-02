@@ -566,7 +566,7 @@ def count_mailbox_aliases(mailbox: Mailbox) -> int:
         if not am.alias.is_trashed():
             alias_ids.add(am.alias_id)
 
-    for alias in Alias.filter_by(mailbox_id=mailbox.id, delete_on=None).values(
+    for alias in Alias.filter_by(mailbox_id=mailbox.id, delete_on=None).with_entities(
         Alias.id
     ):
         alias_ids.add(alias.id)

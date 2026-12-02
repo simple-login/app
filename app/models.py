@@ -62,6 +62,8 @@ _PARTNER_SUBSCRIPTION_GRACE_DAYS = 14
 
 class TSVector(sa.types.TypeDecorator):
     impl = TSVECTOR
+    # No state of its own: statements using it can be cached
+    cache_ok = True
 
 
 class ModelMixin(object):
@@ -82,6 +84,9 @@ class ModelMixin(object):
 
     @classmethod
     def get(cls, id):
+        # SQLAlchemy warns (and may raise in a future release) on a None identity
+        if id is None:
+            return None
         return Session.get(cls, id)
 
     @classmethod
@@ -302,10 +307,14 @@ class JobPriority(EnumE):
 
 class IntEnumType(sa.types.TypeDecorator):
     impl = sa.Integer
+    # Lets SQLAlchemy cache the statements using this type. Its cache key is built
+    # from the attributes named after the __init__ arguments, so the enum class must
+    # be stored as `enumtype` for two IntEnumType of different enums not to collide.
+    cache_ok = True
 
     def __init__(self, enumtype, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        self._enum_type = enumtype
+        self.enumtype = enumtype
 
     def process_bind_param(self, enum_obj, dialect):
         if enum_obj is None:
@@ -315,7 +324,7 @@ class IntEnumType(sa.types.TypeDecorator):
     def process_result_value(self, enum_value, dialect):
         if enum_value is None:
             return None
-        return self._enum_type(enum_value)
+        return self.enumtype(enum_value)
 
 
 @dataclasses.dataclass
@@ -1082,13 +1091,6 @@ class User(Base, ModelMixin, UserMixin, PasswordOracle):
 
     def has_custom_domain(self):
         return CustomDomain.filter_by(user_id=self.id, verified=True).count() > 0
-
-    def custom_domains(self) -> List["CustomDomain"]:
-        return (
-            CustomDomain.filter_by(user_id=self.id, verified=True)
-            .order_by(CustomDomain.id.asc())
-            .all()
-        )
 
     def available_domains_for_random_alias(
         self, alias_options: Optional[AliasOptions] = None
