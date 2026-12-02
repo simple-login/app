@@ -84,6 +84,17 @@ dependencies = [
   # Prometheus exposition. Imported lazily, inside the backend, so nothing loads
   # it unless "prometheus" is listed in METRICS_BACKENDS. See docs/metrics.md.
   "prometheus-client ~= 0.26.0",
+  # Runtime of the generated event code (app/events/generated, "Protobuf Python
+  # Version: 5.27.0"): needs protobuf >= 5.27 within major version 5
+  "protobuf ~= 5.27",
+]
+
+[tool.pytest.ini_options]
+# SQLAlchemy warnings flag real problems (uncacheable statements, cartesian
+# products, deprecated APIs that will be removed): fail the tests on them
+filterwarnings = [
+  "error::sqlalchemy.exc.SAWarning",
+  "error::sqlalchemy.exc.SADeprecationWarning",
 ]
 
 [tool.black]
