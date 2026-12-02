@@ -24,14 +24,14 @@ def test_generate_coupon_code_is_readable():
 
 def _post(flask_client, **data):
     return flask_client.post(
-        url_for("admin.coupon_bulk.index"), data=data, follow_redirects=True
+        url_for("admin_coupon_bulk.index"), data=data, follow_redirects=True
     )
 
 
 def test_page_loads_with_default_duration(flask_client):
     login_admin(flask_client)
 
-    r = flask_client.get(url_for("admin.coupon_bulk.index"))
+    r = flask_client.get(url_for("admin_coupon_bulk.index"))
 
     assert r.status_code == 200
     assert b"Create coupons in bulk" in r.data
