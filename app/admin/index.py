@@ -73,7 +73,11 @@ def init_admin(app: Flask):
     admin.add_view(AliasAdmin(Alias, Session))
     admin.add_view(MailboxAdmin(Mailbox, Session))
     admin.add_view(CouponAdmin(Coupon, Session))
-    admin.add_view(BulkCouponAdmin(name="Bulk Coupons", endpoint="admin.coupon_bulk"))
+    admin.add_view(
+        BulkCouponAdmin(
+            name="Bulk Coupons", endpoint="admin_coupon_bulk", url="admin.coupon_bulk"
+        )
+    )
     admin.add_view(ManualSubscriptionAdmin(ManualSubscription, Session))
     admin.add_view(CustomDomainAdmin(CustomDomain, Session))
     admin.add_view(AdminAuditLogAdmin(AdminAuditLog, Session))
