@@ -86,6 +86,11 @@ else:
 
 COLOR_LOG = "COLOR_LOG" in os.environ
 
+# Log output format: "text" (default) or "json" (one JSON object per line)
+LOG_FORMAT = os.environ.get("LOG_FORMAT", "text").strip().lower()
+if LOG_FORMAT not in ("text", "json"):
+    raise ValueError(f"Invalid LOG_FORMAT {LOG_FORMAT}, must be 'text' or 'json'")
+
 # Allow user to have 1 year of premium: set the expiration_date to 1 year more
 PROMO_CODE = "SIMPLEISBETTER"
 
