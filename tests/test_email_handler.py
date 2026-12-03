@@ -909,7 +909,7 @@ def test_reply_replaces_original_message_ids_in_thread_headers(flask_client):
     msg = EmailMessage()
     msg[headers.TO] = contact.reply_email
     msg[headers.SUBJECT] = random_string()
-    msg[headers.IN_REPLY_TO] = original_id
+    msg[headers.IN_REPLY_TO] = f"{other_id} {original_id}"
     msg[headers.REFERENCES] = f"{other_id} {original_id}"
     envelope = Envelope()
     envelope.mail_from = alias.mailbox.email
@@ -918,7 +918,7 @@ def test_reply_replaces_original_message_ids_in_thread_headers(flask_client):
 
     sent = mail_sender.get_stored_emails()
     assert len(sent) == 1
-    assert sent[0].msg[headers.IN_REPLY_TO] == sl_id
+    assert sent[0].msg[headers.IN_REPLY_TO] == f"{other_id} {sl_id}"
     assert sent[0].msg[headers.REFERENCES] == f"{other_id} {sl_id}"
 
 
@@ -954,6 +954,28 @@ def test_reply_does_not_use_other_user_sl_message_id(flask_client):
     assert sent[0].msg[headers.IN_REPLY_TO] == original_id
     assert sent[0].msg[headers.REFERENCES] == original_id
     assert sl_id not in sent[0].msg.as_string()
+
+
+@mail_sender.store_emails_test_decorator
+def test_forward_restores_in_reply_to_with_comment(flask_client):
+    user = create_new_user()
+    sl_id = f"<{random_string()}@{EMAIL_DOMAIN}>"
+    original_id = f"<{random_string()}@mailbox.example>"
+    alias = _create_matching(user, sl_id, original_id)
+    sender = random_email()
+    msg = EmailMessage()
+    msg[headers.FROM] = sender
+    msg[headers.TO] = alias.email
+    msg[headers.SUBJECT] = random_string()
+    msg[headers.IN_REPLY_TO] = f"{sl_id} (sent by the alias)"
+    envelope = Envelope()
+    envelope.mail_from = sender
+    envelope.rcpt_tos = [alias.email]
+    assert email_handler.handle(envelope, msg) == status.E200
+
+    sent = mail_sender.get_stored_emails()
+    assert len(sent) == 1
+    assert sent[0].msg[headers.IN_REPLY_TO] == f"{original_id} (sent by the alias)"
 
 
 def test_forward_unexpected_send_error_drops_email_log(flask_client, monkeypatch):

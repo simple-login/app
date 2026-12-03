@@ -1041,23 +1041,24 @@ def _get_message_id_matchings_for_user(
 
 def replace_sl_message_id_by_original_message_id(msg, user: User) -> None:
     in_reply_to = (
-        str(msg[headers.IN_REPLY_TO]).strip() if msg[headers.IN_REPLY_TO] else None
+        str(msg[headers.IN_REPLY_TO]).split() if msg[headers.IN_REPLY_TO] else []
     )
     references = str(msg[headers.REFERENCES]).split() if msg[headers.REFERENCES] else []
 
-    candidates = list(set(references + ([in_reply_to] if in_reply_to else [])))
+    candidates = list(set(references + in_reply_to))
     originals = _get_message_id_matchings_for_user(candidates, user.id)
 
     # Replace SL Message-ID by original one in In-Reply-To header
-    if in_reply_to in originals:
+    if any(message_id in originals for message_id in in_reply_to):
         LOG.d("replace SL message id by original one in in-reply-to header")
         del msg[headers.IN_REPLY_TO]
-        msg[headers.IN_REPLY_TO] = originals[in_reply_to]
+        msg[headers.IN_REPLY_TO] = " ".join(
+            originals.get(message_id, message_id) for message_id in in_reply_to
+        )
 
     # Replace SL Message-ID by original Message-ID in References header
-    if msg[headers.REFERENCES]:
-        if any(message_id in originals for message_id in references):
-            LOG.d("replace SL message id by original one in references header")
+    if any(message_id in originals for message_id in references):
+        LOG.d("replace SL message id by original one in references header")
         del msg[headers.REFERENCES]
         msg[headers.REFERENCES] = " ".join(
             originals.get(message_id, message_id) for message_id in references
@@ -1520,21 +1521,22 @@ def replace_original_message_id(alias: Alias, email_log: EmailLog, msg: Message)
     Session.commit()
 
     in_reply_to = (
-        str(msg[headers.IN_REPLY_TO]).strip() if msg[headers.IN_REPLY_TO] else None
+        str(msg[headers.IN_REPLY_TO]).split() if msg[headers.IN_REPLY_TO] else []
     )
     references = str(msg[headers.REFERENCES]).split() if msg[headers.REFERENCES] else []
 
-    candidates = list(set(references + ([in_reply_to] if in_reply_to else [])))
+    candidates = list(set(references + in_reply_to))
     sl_message_ids = _get_sl_message_id_matchings_for_user(candidates, alias.user_id)
 
-    if in_reply_to in sl_message_ids:
+    if any(message_id in sl_message_ids for message_id in in_reply_to):
         LOG.d("replace original message id by SL one in in-reply-to header")
         del msg[headers.IN_REPLY_TO]
-        msg[headers.IN_REPLY_TO] = sl_message_ids[in_reply_to]
+        msg[headers.IN_REPLY_TO] = " ".join(
+            sl_message_ids.get(message_id, message_id) for message_id in in_reply_to
+        )
 
-    if msg[headers.REFERENCES]:
-        if any(message_id in sl_message_ids for message_id in references):
-            LOG.d("replace original message id by SL one in references header")
+    if any(message_id in sl_message_ids for message_id in references):
+        LOG.d("replace original message id by SL one in references header")
         del msg[headers.REFERENCES]
         msg[headers.REFERENCES] = " ".join(
             sl_message_ids.get(message_id, message_id) for message_id in references
