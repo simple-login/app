@@ -9,7 +9,7 @@ from sqlalchemy import func, desc, or_, and_
 from sqlalchemy.ext.compiler import compiles
 from sqlalchemy.orm import joinedload
 from sqlalchemy.orm.exc import ObjectDeletedError
-from sqlalchemy.sql import Insert, text
+from sqlalchemy.sql import Insert
 
 from app import s3, config
 from app.alias_utils import nb_email_log_for_mailbox
@@ -71,6 +71,7 @@ from tasks.cleanup_alias import cleanup_alias
 from tasks.cleanup_expired_oauth_token import cleanup_expired_oauth_tokens
 from tasks.cleanup_old_imports import cleanup_old_imports
 from tasks.cleanup_old_jobs import cleanup_old_jobs
+from tasks.cleanup_old_email_logs import cleanup_old_email_logs
 from tasks.cleanup_old_notifications import cleanup_old_notifications
 
 DELETE_GRACE_DAYS = 30
@@ -107,34 +108,7 @@ def delete_logs():
         Bounce.delete(b.id)
 
     Session.commit()
-
-    LOG.d("Deleting EmailLog older than 2 weeks")
-
-    total_deleted = 0
-    batch_size = 500
-    Session.execute("set session statement_timeout=30000").rowcount
-    queries_done = 0
-    cutoff_time = arrow.now().shift(days=-14)
-    rows_to_delete = EmailLog.filter(EmailLog.created_at < cutoff_time).count()
-    expected_queries = int(rows_to_delete / batch_size)
-    sql = text(
-        "DELETE FROM email_log WHERE id IN (SELECT id FROM email_log WHERE created_at < :cutoff_time order by created_at limit :batch_size)"
-    )
-    str_cutoff_time = cutoff_time.isoformat()
-    while total_deleted < rows_to_delete:
-        deleted_count = Session.execute(
-            sql, {"cutoff_time": str_cutoff_time, "batch_size": batch_size}
-        ).rowcount
-        Session.commit()
-        total_deleted += deleted_count
-        queries_done += 1
-        LOG.i(
-            f"[{queries_done}/{expected_queries}] Deleted {total_deleted} EmailLog entries"
-        )
-        if deleted_count < batch_size:
-            break
-
-    LOG.i("Deleted %s email logs", total_deleted)
+    # EmailLog is purged hourly by the delete_old_email_logs job
 
 
 def delete_refused_emails():
@@ -1303,6 +1277,9 @@ if __name__ == "__main__":
         elif args.job == "delete_logs":
             LOG.d("Deleted Logs")
             delete_logs()
+        elif args.job == "delete_old_email_logs":
+            LOG.d("Delete old email logs")
+            cleanup_old_email_logs()
         elif args.job == "delete_old_data":
             LOG.d("Delete old data")
             delete_old_data()
