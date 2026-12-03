@@ -1,4 +1,8 @@
-from app.api.serializer import get_alias_infos_with_pagination_v3, AliasInfo
+from app.api.serializer import (
+    get_alias_infos_with_pagination_v3,
+    get_alias_info_v3,
+    AliasInfo,
+)
 from app.alias_delete import move_alias_to_trash
 from app.config import PAGE_LIMIT
 from app.db import Session
@@ -210,3 +214,68 @@ def test_get_alias_infos_with_pagination_v3_does_not_include_trashed():
     alias_infos: List[AliasInfo] = get_alias_infos_with_pagination_v3(user)
     assert len(alias_infos) == 1
     assert alias_infos[0].alias.id != trashed_alias.id
+
+
+def test_get_alias_infos_activity_counts_per_alias():
+    user = create_new_user()
+    alias = Alias.create_new_random(user)
+    other_alias = Alias.create_new_random(user)
+    Session.flush()
+
+    def add_logs(target: Alias, nb_reply: int, nb_blocked: int, nb_forward: int):
+        contact = Contact.create(
+            user_id=user.id,
+            alias_id=target.id,
+            website_email=random_email(),
+            reply_email=random_email(),
+            flush=True,
+        )
+        for is_reply, blocked, count in (
+            (True, False, nb_reply),
+            (False, True, nb_blocked),
+            (False, False, nb_forward),
+        ):
+            for _ in range(count):
+                EmailLog.create(
+                    user_id=user.id,
+                    alias_id=target.id,
+                    contact_id=contact.id,
+                    is_reply=is_reply,
+                    blocked=blocked,
+                    flush=True,
+                )
+
+    add_logs(alias, nb_reply=2, nb_blocked=3, nb_forward=4)
+    add_logs(other_alias, nb_reply=1, nb_blocked=0, nb_forward=5)
+    Session.commit()
+
+    expected = {
+        alias.id: (2, 3, 4),
+        other_alias.id: (1, 0, 5),
+        user.newsletter_alias_id: (0, 0, 0),
+    }
+
+    def counters(info: AliasInfo):
+        return info.nb_reply, info.nb_blocked, info.nb_forward
+
+    infos = get_alias_infos_with_pagination_v3(user)
+    assert {info.alias.id: counters(info) for info in infos} == expected
+
+    for alias_id, alias_counters in expected.items():
+        assert counters(get_alias_info_v3(user, alias_id)) == alias_counters
+
+    # Walk single-alias pages: each page carries its own alias's counters
+    seen = {}
+    for page_id in range(len(expected)):
+        page = get_alias_infos_with_pagination_v3(
+            user, page_id=page_id, sort="a2z", page_limit=1, page_size=1
+        )
+        assert len(page) == 1
+        seen[page[0].alias.id] = counters(page[0])
+    assert seen == expected
+
+
+def test_get_alias_info_v3_other_user_alias():
+    user = create_new_user()
+    other = create_new_user()
+    assert get_alias_info_v3(user, other.newsletter_alias_id) is None

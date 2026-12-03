@@ -1,5 +1,5 @@
 from dataclasses import dataclass
-from typing import Optional
+from typing import Dict, List, Optional, Tuple
 
 from arrow import Arrow
 from sqlalchemy import or_, func, case, and_
@@ -200,8 +200,12 @@ def get_alias_infos_with_pagination_v3(
 
     q = q.limit(page_limit).offset(page_id * page_size)
 
+    rows = list(q)
+    activity = get_alias_activity_counts([alias.id for alias, _, _ in rows])
+
     ret = []
-    for alias, contact, email_log, nb_reply, nb_blocked, nb_forward in list(q):
+    for alias, contact, email_log in rows:
+        nb_reply, nb_blocked, nb_forward = activity.get(alias.id, (0, 0, 0))
         ret.append(
             AliasInfo(
                 alias=alias,
@@ -315,7 +319,10 @@ def get_alias_info_v3(user: User, alias_id: int) -> AliasInfo:
     q = construct_alias_query(user)
     q = q.filter(Alias.id == alias_id)
 
-    for alias, contact, email_log, nb_reply, nb_blocked, nb_forward in q:
+    for alias, contact, email_log in q:
+        nb_reply, nb_blocked, nb_forward = get_alias_activity_counts([alias.id]).get(
+            alias.id, (0, 0, 0)
+        )
         return AliasInfo(
             alias=alias,
             mailbox=alias.mailbox,
@@ -330,17 +337,39 @@ def get_alias_info_v3(user: User, alias_id: int) -> AliasInfo:
 
 
 def construct_alias_query(user: User):
-    # subquery on alias annotated with nb_reply, nb_blocked, nb_forward, max_created_at, latest_email_log_created_at
-    alias_activity_subquery = (
+    """Base query for the alias list: one row per alias as (Alias, Contact, EmailLog),
+    where EmailLog/Contact are the alias's latest activity (via alias.last_email_log_id).
+
+    The per-alias reply/block/forward counters are NOT computed here: aggregating them
+    in the same query forces Postgres to scan the email_log of *all* the user's aliases
+    before LIMIT/OFFSET is applied. Use get_alias_activity_counts() on the selected page.
+    """
+    return (
+        Session.query(Alias, Contact, EmailLog)
+        .options(joinedload(Alias.hibp_breaches))
+        .options(joinedload(Alias.custom_domain))
+        .join(EmailLog, Alias.last_email_log_id == EmailLog.id, isouter=True)
+        .join(Contact, EmailLog.contact_id == Contact.id, isouter=True)
+        .filter(Alias.user_id == user.id, Alias.delete_on == None)  # noqa: E711
+    )
+
+
+def get_alias_activity_counts(alias_ids: List[int]) -> Dict[int, Tuple[int, int, int]]:
+    """Return {alias_id: (nb_reply, nb_blocked, nb_forward)} for the given aliases.
+    Aliases without any email log are absent from the result."""
+    if not alias_ids:
+        return {}
+
+    rows = (
         Session.query(
-            Alias.id,
-            func.sum(case([(EmailLog.is_reply, 1)], else_=0)).label("nb_reply"),
+            EmailLog.alias_id,
+            func.sum(case([(EmailLog.is_reply, 1)], else_=0)),
             func.sum(
                 case(
                     [(and_(EmailLog.is_reply.is_(False), EmailLog.blocked), 1)],
                     else_=0,
                 )
-            ).label("nb_blocked"),
+            ),
             func.sum(
                 case(
                     [
@@ -354,26 +383,13 @@ def construct_alias_query(user: User):
                     ],
                     else_=0,
                 )
-            ).label("nb_forward"),
+            ),
         )
-        .join(EmailLog, Alias.id == EmailLog.alias_id, isouter=True)
-        .filter(Alias.user_id == user.id, Alias.delete_on == None)  # noqa: E711
-        .group_by(Alias.id)
-        .subquery()
+        .filter(EmailLog.alias_id.in_(alias_ids))
+        .group_by(EmailLog.alias_id)
     )
 
-    return (
-        Session.query(
-            Alias,
-            Contact,
-            EmailLog,
-            alias_activity_subquery.c.nb_reply,
-            alias_activity_subquery.c.nb_blocked,
-            alias_activity_subquery.c.nb_forward,
-        )
-        .options(joinedload(Alias.hibp_breaches))
-        .options(joinedload(Alias.custom_domain))
-        .join(EmailLog, Alias.last_email_log_id == EmailLog.id, isouter=True)
-        .join(Contact, EmailLog.contact_id == Contact.id, isouter=True)
-        .filter(Alias.id == alias_activity_subquery.c.id)
-    )
+    return {
+        alias_id: (int(nb_reply), int(nb_blocked), int(nb_forward))
+        for alias_id, nb_reply, nb_blocked, nb_forward in rows
+    }
