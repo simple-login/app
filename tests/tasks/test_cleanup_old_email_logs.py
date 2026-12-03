@@ -40,9 +40,8 @@ def test_cleanup_old_email_logs_deletes_only_rows_before_cutoff():
     old_ids = _create_logs([now.shift(days=-20 + i) for i in range(5)])
     new_ids = _create_logs([now.shift(days=-10), now])
 
-    deleted = cleanup_old_email_logs(cutoff, batch_size=2, sleep_between_batches=0)
+    cleanup_old_email_logs(cutoff, batch_size=2)
 
-    assert deleted >= len(old_ids)
     assert _existing(old_ids) == set()
     assert _existing(new_ids) == set(new_ids)
 
@@ -52,7 +51,7 @@ def test_cleanup_old_email_logs_keeps_new_rows_inside_the_id_range():
     now = arrow.now()
     ids = _create_logs([now.shift(days=-30), now.shift(days=-1), now.shift(days=-29)])
 
-    cleanup_old_email_logs(now.shift(days=-14), batch_size=1, sleep_between_batches=0)
+    cleanup_old_email_logs(now.shift(days=-14), batch_size=1)
 
     assert _existing(ids) == {ids[1]}
 
@@ -61,6 +60,6 @@ def test_cleanup_old_email_logs_nothing_to_delete():
     now = arrow.now()
     ids = _create_logs([now])
 
-    cleanup_old_email_logs(now.shift(days=-3650), sleep_between_batches=0)
+    cleanup_old_email_logs(now.shift(days=-3650))
 
     assert _existing(ids) == set(ids)

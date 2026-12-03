@@ -70,8 +70,8 @@ from tasks.clean_user_audit_log import cleanup_user_audit_log
 from tasks.cleanup_alias import cleanup_alias
 from tasks.cleanup_expired_oauth_token import cleanup_expired_oauth_tokens
 from tasks.cleanup_old_imports import cleanup_old_imports
-from tasks.cleanup_old_jobs import cleanup_old_jobs
 from tasks.cleanup_old_email_logs import cleanup_old_email_logs
+from tasks.cleanup_old_jobs import cleanup_old_jobs
 from tasks.cleanup_old_notifications import cleanup_old_notifications
 
 DELETE_GRACE_DAYS = 30
@@ -108,7 +108,6 @@ def delete_logs():
         Bounce.delete(b.id)
 
     Session.commit()
-    # EmailLog is purged hourly by the delete_old_email_logs job
 
 
 def delete_refused_emails():
@@ -1223,6 +1222,10 @@ def clear_users_scheduled_to_be_deleted(dry_run=False):
         Session.commit()
 
 
+def delete_old_email_logs():
+    cleanup_old_email_logs(arrow.now().shift(days=-14))
+
+
 def delete_old_data():
     oldest_valid = arrow.now().shift(days=-config.KEEP_OLD_DATA_DAYS)
     cleanup_old_imports(oldest_valid)
@@ -1279,7 +1282,7 @@ if __name__ == "__main__":
             delete_logs()
         elif args.job == "delete_old_email_logs":
             LOG.d("Delete old email logs")
-            cleanup_old_email_logs()
+            delete_old_email_logs()
         elif args.job == "delete_old_data":
             LOG.d("Delete old data")
             delete_old_data()
