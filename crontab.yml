@@ -48,13 +48,7 @@ jobs:
   - name: SimpleLogin Delete Logs
     command: python /code/cron.py -j delete_logs
     shell: /bin/bash
-    schedule: "15 5 * * *"
-    captureStderr: true
-
-  - name: SimpleLogin Delete Old EmailLog
-    command: python /code/cron.py -j delete_old_email_logs
-    shell: /bin/bash
-    schedule: "40 * * * *"
+    schedule: "15 * * * *"
     captureStderr: true
     concurrencyPolicy: Forbid
 

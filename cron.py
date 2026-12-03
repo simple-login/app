@@ -108,6 +108,7 @@ def delete_logs():
         Bounce.delete(b.id)
 
     Session.commit()
+    cleanup_old_email_logs(arrow.now().shift(days=-14))
 
 
 def delete_refused_emails():
@@ -1222,10 +1223,6 @@ def clear_users_scheduled_to_be_deleted(dry_run=False):
         Session.commit()
 
 
-def delete_old_email_logs():
-    cleanup_old_email_logs(arrow.now().shift(days=-14))
-
-
 def delete_old_data():
     oldest_valid = arrow.now().shift(days=-config.KEEP_OLD_DATA_DAYS)
     cleanup_old_imports(oldest_valid)
@@ -1280,9 +1277,6 @@ if __name__ == "__main__":
         elif args.job == "delete_logs":
             LOG.d("Deleted Logs")
             delete_logs()
-        elif args.job == "delete_old_email_logs":
-            LOG.d("Delete old email logs")
-            delete_old_email_logs()
         elif args.job == "delete_old_data":
             LOG.d("Delete old data")
             delete_old_data()
