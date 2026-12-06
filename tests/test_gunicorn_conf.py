@@ -7,6 +7,8 @@ package module, so it is loaded by path the same way gunicorn does.
 import importlib.util
 import os
 import pathlib
+import subprocess
+import sys
 
 import pytest
 
@@ -55,7 +57,7 @@ def multiproc(tmp_path, monkeypatch):
     return tmp_path
 
 
-def test_on_starting_clears_the_directory(gunicorn_conf, multiproc):
+def test_on_starting_clears_the_directory(multiproc, gunicorn_conf):
     stale = multiproc / "counter_1.db"
     stale.write_bytes(b"from a previous generation")
 
@@ -66,7 +68,7 @@ def test_on_starting_clears_the_directory(gunicorn_conf, multiproc):
 
 
 def test_hooks_are_inert_without_the_prometheus_backend(
-    gunicorn_conf, multiproc, monkeypatch
+    multiproc, gunicorn_conf, monkeypatch
 ):
     monkeypatch.setattr(config, "METRICS_BACKENDS", ["newrelic"])
     stale = multiproc / "counter_1.db"
@@ -77,7 +79,7 @@ def test_hooks_are_inert_without_the_prometheus_backend(
     assert stale.exists()
 
 
-def test_child_exit_releases_the_worker_files(gunicorn_conf, multiproc, monkeypatch):
+def test_child_exit_releases_the_worker_files(multiproc, gunicorn_conf, monkeypatch):
     released: list[int] = []
     monkeypatch.setattr(gunicorn_conf, "mark_worker_dead", released.append)
     server = FakeServer()
@@ -110,7 +112,35 @@ def test_a_temporary_directory_is_used_when_none_is_configured(monkeypatch):
     assert not pathlib.Path(directory).exists()
 
 
-def test_a_configured_directory_is_kept_on_exit(gunicorn_conf, multiproc):
+def test_a_configured_directory_is_kept_on_exit(multiproc, gunicorn_conf):
     gunicorn_conf.on_exit(FakeServer())
 
     assert multiproc.is_dir()
+
+
+@pytest.mark.parametrize("backend", ["noop", ""])
+def test_disabled_prometheus_does_not_import_client(backend):
+    env = os.environ.copy()
+    env["METRICS_BACKENDS"] = backend
+    subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            """
+import importlib.abc
+import runpy
+import sys
+
+class BlockPrometheus(importlib.abc.MetaPathFinder):
+    def find_spec(self, fullname, path=None, target=None):
+        if fullname == "prometheus_client" or fullname.startswith("prometheus_client."):
+            raise AssertionError(f"Unexpected import: {fullname}")
+
+sys.meta_path.insert(0, BlockPrometheus())
+runpy.run_path("gunicorn.conf.py")
+import wsgi
+""",
+        ],
+        env=env,
+        check=True,
+    )
