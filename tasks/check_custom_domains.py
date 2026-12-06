@@ -4,18 +4,21 @@ from sqlalchemy.orm.exc import ObjectDeletedError
 from app import config
 from app.custom_domain_validation import CustomDomainValidation, is_mx_equivalent
 from app.db import Session
-from app.dns_utils import get_mx_domains
+from app.dns_utils import get_mx_domains, DNSLookupError
 from app.email_utils import send_email_with_rate_control, render
 from app.log import LOG
 from app.models import CustomDomain, Alias
 
+UNVERIFIED_DOMAIN_EXPIRY_DAYS = 5
+
 
 def check_all_custom_domains():
-    # Delete custom domains that haven't been verified in a month
+    # Delete custom domains that haven't been verified in a few days
     for custom_domain in (
         CustomDomain.filter(
             CustomDomain.verified == False,  # noqa: E712
-            CustomDomain.created_at < arrow.now().shift(months=-1),
+            CustomDomain.created_at
+            < arrow.now().shift(days=-UNVERIFIED_DOMAIN_EXPIRY_DAYS),
         )
         .enable_eagerloads(False)
         .yield_per(100)
@@ -28,6 +31,9 @@ def check_all_custom_domains():
         else:
             LOG.i(f"Deleting unverified old custom domain {custom_domain}")
             CustomDomain.delete(custom_domain.id)
+    # Commit the deletions now: the loop below calls Session.close() which would
+    # otherwise roll them back unless a domain check happened to commit first.
+    Session.commit()
 
     LOG.d("Check verified domain for DNS issues")
 
@@ -57,7 +63,15 @@ def check_all_custom_domains():
 def check_single_custom_domain(custom_domain: CustomDomain):
     if custom_domain.user.disabled:
         return
-    mx_domains = get_mx_domains(custom_domain.domain)
+    try:
+        mx_domains = get_mx_domains(custom_domain.domain, raise_on_error=True)
+    except DNSLookupError as e:
+        # The DNS query itself failed (timeout, SERVFAIL, broken nameserver...). That doesn't
+        # mean the records are wrong, so don't count it as a failed check
+        LOG.w(
+            f"Could not check MX records for domain {custom_domain} of user {custom_domain.user}: {e}. Skipping"
+        )
+        return
     validator = CustomDomainValidation(
         dkim_domain=config.EMAIL_DOMAIN,
         partner_domains=config.PARTNER_DNS_CUSTOM_DOMAINS,

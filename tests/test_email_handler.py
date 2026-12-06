@@ -6,6 +6,7 @@ import re
 from aiosmtpd.smtp import Envelope
 from email import message_from_bytes
 from email.message import EmailMessage
+from email.utils import getaddresses
 from email.mime.base import MIMEBase
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
@@ -28,6 +29,7 @@ from app.models import (
     VerpType,
     Contact,
     SentAlert,
+    MessageIDMatching,
 )
 from app.utils import random_string, canonicalize_email
 from email_handler import (
@@ -270,6 +272,24 @@ def test_avoid_add_to_header_already_present():
     assert msg[headers.TO] == alias.email
 
 
+@pytest.mark.parametrize(
+    "address, header_values, expected",
+    [
+        ("a@x.com", ["a@x.com"], True),
+        ("a@x.com", ["A@X.COM"], True),
+        ("a@x.com", ['"A@x.com" <A@x.com>'], True),
+        ("a@x.com", ["other@x.com", "a@x.com"], True),
+        ("A@x.com", ["a@x.com"], True),
+        ("a@x.com", ["extra@x.com"], False),
+        ("a@x.com", ['"a@x.com" <other@nowhere.no>'], False),
+        ("a@x.com", [None, ""], False),
+        ("a@x.com", [], False),
+    ],
+)
+def test_address_in_headers(address, header_values, expected):
+    assert email_handler.address_in_headers(address, header_values) is expected
+
+
 def test_avoid_add_to_header_already_present_in_cc():
     msg = EmailMessage()
     create_new_user()
@@ -278,6 +298,65 @@ def test_avoid_add_to_header_already_present_in_cc():
     email_handler.add_alias_to_header_if_needed(msg, alias)
     assert msg[headers.TO] is None
     assert msg[headers.CC] == alias.email
+
+
+@pytest.mark.parametrize(
+    "template", ['"{u}" <{u}>', "<{u}>", '"{u}" <{local}@{domain}>']
+)
+def test_avoid_add_to_header_already_present_uppercase(template):
+    msg = EmailMessage()
+    user = create_new_user()
+    alias = Alias.filter_by(user_id=user.id).first()
+    local, domain = alias.email.split("@")
+    msg[headers.TO] = template.format(
+        u=alias.email.upper(), local=local.upper(), domain=domain
+    )
+    original = msg[headers.TO]
+    email_handler.add_alias_to_header_if_needed(msg, alias)
+    assert msg[headers.TO] == original
+    assert len(getaddresses([msg[headers.TO]])) == 1
+
+
+def test_avoid_add_to_header_already_present_in_cc_uppercase():
+    msg = EmailMessage()
+    create_new_user()
+    alias = Alias.first()
+    msg[headers.CC] = alias.email.upper()
+    email_handler.add_alias_to_header_if_needed(msg, alias)
+    assert msg[headers.TO] is None
+
+
+def test_add_to_header_when_alias_only_in_display_name():
+    msg = EmailMessage()
+    user = create_new_user()
+    alias = Alias.filter_by(user_id=user.id).first()
+    msg[headers.TO] = f'"{alias.email}" <other@nowhere.no>'
+    email_handler.add_alias_to_header_if_needed(msg, alias)
+    addrs = [a for _, a in getaddresses([msg[headers.TO]])]
+    assert addrs == ["other@nowhere.no", alias.email]
+
+
+def test_add_to_header_when_alias_is_substring_of_longer_address():
+    msg = EmailMessage()
+    user = create_new_user()
+    alias = Alias.filter_by(user_id=user.id).first()
+    msg[headers.TO] = f"extra{alias.email}"
+    email_handler.add_alias_to_header_if_needed(msg, alias)
+    addrs = [a for _, a in getaddresses([msg[headers.TO]])]
+    assert addrs == [f"extra{alias.email}", alias.email]
+
+
+def test_forward_uppercase_to_header_lists_alias_once():
+    msg = EmailMessage()
+    user = create_new_user()
+    alias = Alias.filter_by(user_id=user.id).first()
+    upper = alias.email.upper()
+    msg[headers.TO] = f'"{upper}" <{upper}>'
+    email_handler.replace_header_when_forward(msg, alias, headers.TO)
+    email_handler.add_alias_to_header_if_needed(msg, alias)
+    addrs = getaddresses([str(msg[headers.TO])])
+    assert len(addrs) == 1
+    assert addrs[0][1].lower() == alias.email
 
 
 def test_email_sent_to_noreply(flask_client):
@@ -726,3 +805,116 @@ def test_encoded_word_linebreak_in_to_cc_contact_is_sanitized(flask_client, head
     assert contact is not None
     assert contact.name == "BobX Y"
     assert contact.is_cc == (header == headers.CC)
+
+
+def _create_matching(user, sl_id: str, original_id: str, with_log: bool = True):
+    alias = Alias.create_new_random(user)
+    Session.flush()
+    email_log_id = None
+    if with_log:
+        contact = Contact.create(
+            user_id=user.id,
+            alias_id=alias.id,
+            website_email=random_email(),
+            reply_email=f"{random_string()}@{EMAIL_DOMAIN}",
+            flush=True,
+        )
+        email_log_id = EmailLog.create(
+            user_id=user.id, contact_id=contact.id, alias_id=alias.id, flush=True
+        ).id
+    MessageIDMatching.create(
+        sl_message_id=sl_id,
+        original_message_id=original_id,
+        email_log_id=email_log_id,
+        commit=True,
+    )
+    return alias
+
+
+def _msg_with_ids(sl_id: str, other_id: str) -> EmailMessage:
+    msg = EmailMessage()
+    msg[headers.IN_REPLY_TO] = sl_id
+    msg[headers.REFERENCES] = f"<before@x.com> {sl_id} {other_id}"
+    return msg
+
+
+def test_replace_sl_message_id_only_for_owner(flask_client):
+    user_a = create_new_user()
+    user_b = create_new_user()
+    sl_id = f"<{random_string()}@{EMAIL_DOMAIN}>"
+    original_id = f"<{random_string()}@victim.example>"
+    other_id = "<other@x.com>"
+    _create_matching(user_a, sl_id, original_id)
+    # legacy row without email log is never mapped
+    null_sl_id = f"<{random_string()}@{EMAIL_DOMAIN}>"
+    null_original = f"<{random_string()}@legacy.example>"
+    _create_matching(user_a, null_sl_id, null_original, with_log=False)
+
+    msg_a = _msg_with_ids(sl_id, other_id)
+    email_handler.replace_sl_message_id_by_original_message_id(msg_a, user_a)
+    assert msg_a[headers.IN_REPLY_TO] == original_id
+    assert msg_a[headers.REFERENCES] == f"<before@x.com> {original_id} {other_id}"
+
+    msg_b = _msg_with_ids(sl_id, other_id)
+    email_handler.replace_sl_message_id_by_original_message_id(msg_b, user_b)
+    assert msg_b[headers.IN_REPLY_TO] == sl_id
+    assert msg_b[headers.REFERENCES] == f"<before@x.com> {sl_id} {other_id}"
+
+    msg_null = _msg_with_ids(null_sl_id, other_id)
+    email_handler.replace_sl_message_id_by_original_message_id(msg_null, user_a)
+    assert msg_null[headers.IN_REPLY_TO] == null_sl_id
+    assert null_original not in str(msg_null[headers.REFERENCES])
+
+
+@mail_sender.store_emails_test_decorator
+def test_forward_does_not_unmask_other_user_message_id(flask_client):
+    user_a = create_new_user()
+    user_b = create_new_user()
+    alias_b = Alias.create_new_random(user_b)
+    sl_id = f"<{random_string()}@{EMAIL_DOMAIN}>"
+    original_id = f"<{random_string()}@victim.example>"
+    _create_matching(user_a, sl_id, original_id)
+
+    msg = load_eml_file("reference_encoded.eml", {"alias_email": alias_b.email})
+    del msg[headers.IN_REPLY_TO]
+    del msg[headers.REFERENCES]
+    msg[headers.IN_REPLY_TO] = sl_id
+    msg[headers.REFERENCES] = sl_id
+    envelope = Envelope()
+    envelope.mail_from = "somewhere@rainbow.com"
+    envelope.rcpt_tos = [alias_b.email]
+    assert email_handler.handle(envelope, msg) == status.E200
+
+    sent = mail_sender.get_stored_emails()
+    assert len(sent) == 1
+    assert sent[0].msg[headers.IN_REPLY_TO] == sl_id
+    assert sl_id in str(sent[0].msg[headers.REFERENCES])
+    assert original_id not in sent[0].msg.as_string()
+
+
+def test_forward_unexpected_send_error_drops_email_log(flask_client, monkeypatch):
+    user = create_new_user()
+    alias = Alias.create_new_random(user)
+    Session.commit()
+    alias_id = alias.id
+
+    def failing_sendmail(*args, **kwargs):
+        raise ConnectionResetError("connection reset by peer")
+
+    monkeypatch.setattr(email_handler, "sl_sendmail", failing_sendmail)
+
+    msg = EmailMessage()
+    msg[headers.FROM] = "somewhere@rainbow.com"
+    msg[headers.TO] = alias.email
+    msg[headers.SUBJECT] = random_string()
+    envelope = Envelope()
+    envelope.mail_from = "somewhere@rainbow.com"
+    envelope.rcpt_tos = [alias.email]
+
+    # handle_DATA answers 421 for unexpected errors, so Postfix retries: the
+    # failed attempt must not leave an EmailLog behind or the retry duplicates it
+    with pytest.raises(ConnectionResetError):
+        email_handler.handle(envelope, msg)
+
+    Session.rollback()
+    assert EmailLog.filter_by(alias_id=alias_id).count() == 0

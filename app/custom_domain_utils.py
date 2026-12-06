@@ -14,6 +14,8 @@ from app.user_audit_log_utils import emit_user_audit_log, UserAuditLogAction
 
 _ALLOWED_DOMAIN_REGEX = re.compile(r"^(?!-)[A-Za-z0-9-]{1,63}(?<!-)$")
 _MAX_MAILBOXES_PER_DOMAIN = 20
+MAX_UNVERIFIED_CUSTOM_DOMAINS = 5
+UNVERIFIED_CUSTOM_DOMAINS_LIMIT_MESSAGE = f"You can't have more than {MAX_UNVERIFIED_CUSTOM_DOMAINS} domains pending verification. Verify or delete one first"
 
 
 @dataclass
@@ -89,10 +91,18 @@ def sanitize_domain(domain: str) -> str:
     return new_domain
 
 
+def _is_sl_domain_or_subdomain(domain: str) -> bool:
+    # Subdomains of SL domains must go through the quota-enforced subdomain flow
+    return any(
+        domain == sl_domain.domain or domain.endswith("." + sl_domain.domain)
+        for sl_domain in SLDomain.all()
+    )
+
+
 def can_domain_be_used(user: User, domain: str) -> Optional[CannotUseDomainReason]:
     if not is_valid_domain(domain):
         return CannotUseDomainReason.InvalidDomain
-    elif SLDomain.get_by(domain=domain):
+    elif _is_sl_domain_or_subdomain(domain):
         return CannotUseDomainReason.BuiltinDomain
     elif CustomDomain.get_by(domain=domain):
         return CannotUseDomainReason.DomainAlreadyUsed
@@ -106,33 +116,93 @@ def can_domain_be_used(user: User, domain: str) -> Optional[CannotUseDomainReaso
         return None
 
 
+def has_reached_unverified_custom_domains_limit(user: User) -> bool:
+    return (
+        CustomDomain.filter_by(user_id=user.id, ownership_verified=False).count()
+        >= MAX_UNVERIFIED_CUSTOM_DOMAINS
+    )
+
+
+@dataclass
+class CustomDomainCreationCheck:
+    """Outcome of the checks performed before creating a custom domain.
+
+    `error` is None when the domain can be created. `verified_root_cd` is the
+    user's ownership-verified parent domain (if any), which lets the new domain
+    inherit ownership verification and bypass the unverified-domains limit.
+    """
+
+    domain: str
+    error: Optional[str] = None
+    not_premium: bool = False
+    forbidden_cause: Optional[CannotUseDomainReason] = None
+    unverified_limit_reached: bool = False
+    verified_root_cd: Optional[CustomDomain] = None
+
+    @property
+    def can_create(self) -> bool:
+        return self.error is None
+
+
+def check_custom_domain_creation(user: User, domain: str) -> CustomDomainCreationCheck:
+    """Run every check that create_custom_domain performs, without creating anything."""
+    new_domain = sanitize_domain(domain)
+    check = CustomDomainCreationCheck(domain=new_domain)
+
+    if not user.is_premium():
+        check.not_premium = True
+        check.error = "Only premium plan can add custom domain"
+        return check
+
+    domain_forbidden_cause = can_domain_be_used(user, new_domain)
+    if domain_forbidden_cause:
+        check.forbidden_cause = domain_forbidden_cause
+        check.error = domain_forbidden_cause.message(new_domain)
+        return check
+
+    # new domain has ownership verified if its parent has the ownership verified
+    check.verified_root_cd = next(
+        (
+            root_cd
+            for root_cd in user.custom_domains
+            if new_domain.endswith("." + root_cd.domain)
+            and root_cd.ownership_verified
+            and not root_cd.is_sl_subdomain
+        ),
+        None,
+    )
+
+    if check.verified_root_cd is None and has_reached_unverified_custom_domains_limit(
+        user
+    ):
+        check.unverified_limit_reached = True
+        check.error = UNVERIFIED_CUSTOM_DOMAINS_LIMIT_MESSAGE
+
+    return check
+
+
 def create_custom_domain(
     user: User, domain: str, partner_id: Optional[int] = None
 ) -> CreateCustomDomainResult:
-    if not user.is_premium():
+    check = check_custom_domain_creation(user, domain)
+    if not check.can_create:
         return CreateCustomDomainResult(
-            message="Only premium plan can add custom domain",
-            message_category="warning",
+            message=check.error,
+            message_category="warning" if check.not_premium else "error",
         )
 
-    new_domain = sanitize_domain(domain)
-    domain_forbidden_cause = can_domain_be_used(user, new_domain)
-    if domain_forbidden_cause:
-        return CreateCustomDomainResult(
-            message=domain_forbidden_cause.message(new_domain), message_category="error"
-        )
+    new_domain = check.domain
+    verified_root_cd = check.verified_root_cd
 
     new_custom_domain = CustomDomain.create(domain=new_domain, user_id=user.id)
 
-    # new domain has ownership verified if its parent has the ownership verified
-    for root_cd in user.custom_domains:
-        if new_domain.endswith("." + root_cd.domain) and root_cd.ownership_verified:
-            LOG.i(
-                "%s ownership verified thanks to %s",
-                new_custom_domain,
-                root_cd,
-            )
-            new_custom_domain.ownership_verified = True
+    if verified_root_cd is not None:
+        LOG.i(
+            "%s ownership verified thanks to %s",
+            new_custom_domain,
+            verified_root_cd,
+        )
+        new_custom_domain.ownership_verified = True
 
     # Add the partner_id in case it's passed
     if partner_id is not None:

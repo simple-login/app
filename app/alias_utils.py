@@ -501,23 +501,7 @@ def transfer_alias(alias: Alias, new_user: User, new_mailboxes: [Mailbox]):
     if not alias.original_owner_id:
         alias.original_owner_id = alias.user_id
 
-    # inform previous owner
     old_user = alias.user
-    if alias.user.can_send_or_receive():
-        send_email(
-            old_user.email,
-            f"Alias {alias.email} has been received",
-            render(
-                "transactional/alias-transferred.txt",
-                user=old_user,
-                alias=alias,
-            ),
-            render(
-                "transactional/alias-transferred.html",
-                user=old_user,
-                alias=alias,
-            ),
-        )
 
     # now the alias belongs to the new user
     alias.user_id = new_user.id
@@ -559,12 +543,30 @@ def transfer_alias(alias: Alias, new_user: User, new_mailboxes: [Mailbox]):
                 email=alias.email,
                 note=alias.note,
                 enabled=alias.enabled,
-                created_at=int(alias.created_at.timestamp),
+                created_at=int(alias.created_at.int_timestamp),
             )
         ),
     )
 
     Session.commit()
+
+    # inform previous owner only once the transfer is committed: send_email
+    # commits the session, which would persist a half-done transfer
+    if old_user.can_send_or_receive():
+        send_email(
+            old_user.email,
+            f"Alias {alias.email} has been received",
+            render(
+                "transactional/alias-transferred.txt",
+                user=old_user,
+                alias=alias,
+            ),
+            render(
+                "transactional/alias-transferred.html",
+                user=old_user,
+                alias=alias,
+            ),
+        )
 
 
 def change_alias_status(
@@ -577,7 +579,7 @@ def change_alias_status(
         id=alias.id,
         email=alias.email,
         enabled=enabled,
-        created_at=int(alias.created_at.timestamp),
+        created_at=int(alias.created_at.int_timestamp),
     )
     EventDispatcher.send_event(alias.user, EventContent(alias_status_change=event))
     audit_log_message = f"Set alias status to {enabled}"

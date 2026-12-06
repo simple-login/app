@@ -8,10 +8,11 @@ from flask_admin import expose
 from flask_login import current_user
 from sqlalchemy.orm import joinedload
 
-from app.admin.base import BaseAdminView
+from app.admin.base import CSRFProtectedAdminView
 from app.db import Session
 from app.errors import ProtonPartnerNotSetUp
 from app.log import LOG
+from app.mailbox_email_match import users_matching_email, matches_any_email
 from app.models import (
     User,
     AdminAuditLog,
@@ -44,6 +45,67 @@ from app.proton.proton_unlink import perform_proton_account_unlink
 from app.regex_utils import is_safe_regex_pattern
 
 
+RELATED_USERS_LIMIT = 20
+RELATED_USERS_MAILBOX_LIMIT = 20
+
+
+def find_related_users(user: User) -> List[tuple[User, List[str]]]:
+    """Other users sharing an email, a mailbox or a Proton account with `user`.
+
+    Emails considered are the user's email, its mailboxes and its linked Proton
+    emails; equivalent spellings (dots, +tag, equivalent domains) also match.
+    """
+    mailbox_emails = [
+        mailbox.email
+        for mailbox in Mailbox.filter_by(user_id=user.id)
+        .limit(RELATED_USERS_MAILBOX_LIMIT)
+        .all()
+    ]
+    partner_emails = [
+        partner_user.partner_email
+        for partner_user in PartnerUser.filter_by(user_id=user.id).all()
+        if partner_user.partner_email
+    ]
+    emails = list(dict.fromkeys([user.email] + mailbox_emails + partner_emails))
+
+    related: dict[int, tuple[User, List[str]]] = {}
+
+    def add(related_user: User, reason: str):
+        entry = related.setdefault(related_user.id, (related_user, []))
+        if reason not in entry[1]:
+            entry[1].append(reason)
+
+    for other in (
+        User.filter(matches_any_email(User.email, emails), User.id != user.id)
+        .limit(RELATED_USERS_LIMIT)
+        .all()
+    ):
+        add(other, "Account email is equivalent to an email of this user")
+    for mailbox in (
+        Mailbox.filter(
+            matches_any_email(Mailbox.email, emails), Mailbox.user_id != user.id
+        )
+        .options(joinedload(Mailbox.user))
+        .limit(RELATED_USERS_LIMIT)
+        .all()
+    ):
+        add(mailbox.user, f"Has mailbox {mailbox.email}")
+    for partner_user in (
+        PartnerUser.filter(
+            matches_any_email(PartnerUser.partner_email, emails),
+            PartnerUser.user_id != user.id,
+        )
+        .options(joinedload(PartnerUser.user))
+        .limit(RELATED_USERS_LIMIT)
+        .all()
+    ):
+        add(partner_user.user, f"Linked to Proton account {partner_user.partner_email}")
+
+    return sorted(related.values(), key=lambda entry: entry[0].id, reverse=True)[
+        :RELATED_USERS_LIMIT
+    ]
+
+
 class EmailSearchResult:
     SEARCH_TYPE_ALIAS = "alias"
     SEARCH_TYPE_EMAIL = "email"
@@ -70,6 +132,12 @@ class EmailSearchResult:
         self.mailbox_count: int = 0
         self.users: List[User] = []
         self.users_found_by_regex: bool = False
+        # Users whose email is not the searched one but delivers to the same
+        # inbox (dots / +tag / equivalent domains). They block email changes.
+        self.equivalent_users: List[User] = []
+        # Other accounts tied to the found user by email, mailbox or Proton
+        # account, with the reasons why they are related
+        self.related_users: List[tuple[User, List[str]]] = []
         self.user_audit_log: Optional[List[UserAuditLog]] = None
         self.abuser_audit_log: Optional[List[AbuserAuditLog]] = None
         self.admin_audit_log: Optional[List[AdminAuditLog]] = None
@@ -184,7 +252,21 @@ class EmailSearchResult:
                 .limit(20)
                 .all()
             )
+            output.related_users = find_related_users(user)
             output.no_match = False
+
+        # Users with an equivalent email (same inbox, different spelling)
+        if "@" in query:
+            equivalent_users = (
+                users_matching_email(query)
+                .filter(User.id != (user.id if user else None))
+                .order_by(User.id.desc())
+                .limit(10)
+                .all()
+            )
+            if equivalent_users:
+                output.equivalent_users = equivalent_users
+                output.no_match = False
 
         # Search partner users by exact match
         try:
@@ -518,6 +600,10 @@ class EmailSearchHelpers:
             14: "clear_delete_on",
             15: "update_subdomain_quota",
             16: "update_directory_quota",
+            17: "disable_mailbox",
+            18: "enable_mailbox",
+            19: "change_default_mailbox",
+            20: "delete_mailbox",
         }
         return action_names.get(action_id, f"unknown_{action_id}")
 
@@ -701,7 +787,7 @@ class EmailSearchHelpers:
         return None
 
 
-class EmailSearchAdmin(BaseAdminView):
+class EmailSearchAdmin(CSRFProtectedAdminView):
     @expose("/", methods=["GET", "POST"])
     def index(self):
         search = EmailSearchResult()
@@ -755,22 +841,22 @@ class EmailSearchAdmin(BaseAdminView):
 
         if not user_id:
             flash("Missing user_id", "error")
-            return redirect(url_for("admin.email_search.index"))
+            return redirect(url_for("admin_email_search.index"))
         try:
             user_id = int(user_id)
         except ValueError:
             flash("Missing user_id", "error")
-            return redirect(url_for("admin.email_search.index", query=user_id))
+            return redirect(url_for("admin_email_search.index", query=user_id))
         user = User.get(user_id)
         if user is None:
             flash("User not found", "error")
-            return redirect(url_for("admin.email_search.index", query=user_id))
+            return redirect(url_for("admin_email_search.index", query=user_id))
 
         # Get partner user to verify confirmation email
         partner_user = PartnerUser.get_by(user_id=user.id)
         if partner_user is None:
             flash("User is not linked to a Proton account", "error")
-            return redirect(url_for("admin.email_search.index", query=user.email))
+            return redirect(url_for("admin_email_search.index", query=user.email))
 
         # Verify email confirmation matches
         if confirm_email != partner_user.partner_email:
@@ -778,7 +864,7 @@ class EmailSearchAdmin(BaseAdminView):
                 "Email confirmation does not match. User was not unlinked.",
                 "error",
             )
-            return redirect(url_for("admin.email_search.index", query=user.email))
+            return redirect(url_for("admin_email_search.index", query=user.email))
 
         partner_email = partner_user.partner_email
         external_user_id = perform_proton_account_unlink(user, skip_check=True)
@@ -800,27 +886,27 @@ class EmailSearchAdmin(BaseAdminView):
             f"Admin {current_user.email} unlinked user {user.email} (id={user.id}) from Proton account {partner_email}"
         )
         flash(f"User unlinked from Proton account {partner_email}", "success")
-        return redirect(url_for("admin.email_search.index", query=user.email))
+        return redirect(url_for("admin_email_search.index", query=user.email))
 
     @expose("/stop_user_deletion", methods=["POST"])
     def stop_user_deletion(self):
         user_id = request.form.get("user_id")
         if not user_id:
             flash("Missing user_id", "error")
-            return redirect(url_for("admin.email_search.index"))
+            return redirect(url_for("admin_email_search.index"))
         try:
             user_id = int(user_id)
         except ValueError:
             flash("Invalid user_id", "error")
-            return redirect(url_for("admin.email_search.index"))
+            return redirect(url_for("admin_email_search.index"))
         user = User.get(user_id)
         if user is None:
             flash("User not found", "error")
-            return redirect(url_for("admin.email_search.index", query=user_id))
+            return redirect(url_for("admin_email_search.index", query=user_id))
 
         if user.delete_on is None:
             flash("User is not scheduled for deletion", "warning")
-            return redirect(url_for("admin.email_search.index", query=user.email))
+            return redirect(url_for("admin_email_search.index", query=user.email))
 
         user.delete_on = None
         AdminAuditLog.clear_delete_on(current_user.id, user.id)
@@ -830,7 +916,7 @@ class EmailSearchAdmin(BaseAdminView):
             f"Admin {current_user.email} cancelled scheduled deletion for user {user.email} (id={user.id})"
         )
         flash(f"Cancelled scheduled deletion for user {user.email}", "success")
-        return redirect(url_for("admin.email_search.index", query=user.email))
+        return redirect(url_for("admin_email_search.index", query=user.email))
 
     @expose("/update_subdomain_quota", methods=["POST"])
     def update_subdomain_quota(self):
@@ -839,26 +925,26 @@ class EmailSearchAdmin(BaseAdminView):
 
         if not user_id:
             flash("Missing user_id", "error")
-            return redirect(url_for("admin.email_search.index"))
+            return redirect(url_for("admin_email_search.index"))
         if not new_quota:
             flash("Missing subdomain quota value", "error")
-            return redirect(url_for("admin.email_search.index"))
+            return redirect(url_for("admin_email_search.index"))
 
         try:
             user_id = int(user_id)
             new_quota = int(new_quota)
         except ValueError:
             flash("Invalid user_id or quota value", "error")
-            return redirect(url_for("admin.email_search.index"))
+            return redirect(url_for("admin_email_search.index"))
 
         if new_quota < 0:
             flash("Subdomain quota cannot be negative", "error")
-            return redirect(url_for("admin.email_search.index"))
+            return redirect(url_for("admin_email_search.index"))
 
         user = User.get(user_id)
         if user is None:
             flash("User not found", "error")
-            return redirect(url_for("admin.email_search.index", query=user_id))
+            return redirect(url_for("admin_email_search.index", query=user_id))
 
         old_quota = user._subdomain_quota
         user._subdomain_quota = new_quota
@@ -874,7 +960,7 @@ class EmailSearchAdmin(BaseAdminView):
             f"Updated subdomain quota for user {user.email} from {old_quota} to {new_quota}",
             "success",
         )
-        return redirect(url_for("admin.email_search.index", query=user.email))
+        return redirect(url_for("admin_email_search.index", query=user.email))
 
     @expose("/update_directory_quota", methods=["POST"])
     def update_directory_quota(self):
@@ -883,26 +969,26 @@ class EmailSearchAdmin(BaseAdminView):
 
         if not user_id:
             flash("Missing user_id", "error")
-            return redirect(url_for("admin.email_search.index"))
+            return redirect(url_for("admin_email_search.index"))
         if not new_quota:
             flash("Missing directory quota value", "error")
-            return redirect(url_for("admin.email_search.index"))
+            return redirect(url_for("admin_email_search.index"))
 
         try:
             user_id = int(user_id)
             new_quota = int(new_quota)
         except ValueError:
             flash("Invalid user_id or quota value", "error")
-            return redirect(url_for("admin.email_search.index"))
+            return redirect(url_for("admin_email_search.index"))
 
         if new_quota < 0:
             flash("Directory quota cannot be negative", "error")
-            return redirect(url_for("admin.email_search.index"))
+            return redirect(url_for("admin_email_search.index"))
 
         user = User.get(user_id)
         if user is None:
             flash("User not found", "error")
-            return redirect(url_for("admin.email_search.index", query=user_id))
+            return redirect(url_for("admin_email_search.index", query=user_id))
 
         old_quota = user._directory_quota
         user._directory_quota = new_quota
@@ -918,7 +1004,7 @@ class EmailSearchAdmin(BaseAdminView):
             f"Updated directory quota for user {user.email} from {old_quota} to {new_quota}",
             "success",
         )
-        return redirect(url_for("admin.email_search.index", query=user.email))
+        return redirect(url_for("admin_email_search.index", query=user.email))
 
     @expose("/mark_abuser", methods=["POST"])
     def mark_abuser(self):
@@ -929,25 +1015,25 @@ class EmailSearchAdmin(BaseAdminView):
 
         if not user_id:
             flash("Missing user_id", "error")
-            return redirect(url_for("admin.email_search.index"))
+            return redirect(url_for("admin_email_search.index"))
         if not note:
             flash("Note is required when marking a user as abuser", "error")
-            return redirect(url_for("admin.email_search.index", query=user_id))
+            return redirect(url_for("admin_email_search.index", query=user_id))
 
         try:
             user_id = int(user_id)
         except ValueError:
             flash("Invalid user_id", "error")
-            return redirect(url_for("admin.email_search.index"))
+            return redirect(url_for("admin_email_search.index"))
 
         user = User.get(user_id)
         if user is None:
             flash("User not found", "error")
-            return redirect(url_for("admin.email_search.index", query=user_id))
+            return redirect(url_for("admin_email_search.index", query=user_id))
 
         if user.disabled:
             flash(f"User {user.email} is already disabled/marked as abuser", "warning")
-            return redirect(url_for("admin.email_search.index", query=user.email))
+            return redirect(url_for("admin_email_search.index", query=user.email))
 
         mark_user_as_abuser(user, note, admin_id=current_user.id)
 
@@ -955,7 +1041,7 @@ class EmailSearchAdmin(BaseAdminView):
             f"Admin {current_user.email} marked user {user.email} (id={user.id}) as abuser"
         )
         flash(f"Marked user {user.email} as abuser", "success")
-        return redirect(url_for("admin.email_search.index", query=user.email))
+        return redirect(url_for("admin_email_search.index", query=user.email))
 
     @expose("/unmark_abuser", methods=["POST"])
     def unmark_abuser(self):
@@ -966,25 +1052,25 @@ class EmailSearchAdmin(BaseAdminView):
 
         if not user_id:
             flash("Missing user_id", "error")
-            return redirect(url_for("admin.email_search.index"))
+            return redirect(url_for("admin_email_search.index"))
         if not note:
             flash("Note is required when unmarking a user as abuser", "error")
-            return redirect(url_for("admin.email_search.index", query=user_id))
+            return redirect(url_for("admin_email_search.index", query=user_id))
 
         try:
             user_id = int(user_id)
         except ValueError:
             flash("Invalid user_id", "error")
-            return redirect(url_for("admin.email_search.index"))
+            return redirect(url_for("admin_email_search.index"))
 
         user = User.get(user_id)
         if user is None:
             flash("User not found", "error")
-            return redirect(url_for("admin.email_search.index", query=user_id))
+            return redirect(url_for("admin_email_search.index", query=user_id))
 
         if not user.disabled:
             flash(f"User {user.email} is not disabled/marked as abuser", "warning")
-            return redirect(url_for("admin.email_search.index", query=user.email))
+            return redirect(url_for("admin_email_search.index", query=user.email))
 
         unmark_as_abusive_user(user.id, note, admin_id=current_user.id)
 
@@ -992,7 +1078,7 @@ class EmailSearchAdmin(BaseAdminView):
             f"Admin {current_user.email} unmarked user {user.email} (id={user.id}) as abuser"
         )
         flash(f"Unmarked user {user.email} as abuser", "success")
-        return redirect(url_for("admin.email_search.index", query=user.email))
+        return redirect(url_for("admin_email_search.index", query=user.email))
 
     @expose("/disable_2fa", methods=["POST"])
     def disable_2fa(self):
@@ -1000,25 +1086,25 @@ class EmailSearchAdmin(BaseAdminView):
 
         if not user_id:
             flash("Missing user_id", "error")
-            return redirect(url_for("admin.email_search.index"))
+            return redirect(url_for("admin_email_search.index"))
 
         try:
             user_id = int(user_id)
         except ValueError:
             flash("Invalid user_id", "error")
-            return redirect(url_for("admin.email_search.index"))
+            return redirect(url_for("admin_email_search.index"))
 
         user = User.get(user_id)
         if user is None:
             flash("User not found", "error")
-            return redirect(url_for("admin.email_search.index", query=user_id))
+            return redirect(url_for("admin_email_search.index", query=user_id))
 
         had_totp = user.enable_otp
         had_fido = bool(user.fido_uuid)
 
         if not had_totp and not had_fido:
             flash(f"User {user.email} does not have 2FA enabled", "warning")
-            return redirect(url_for("admin.email_search.index", query=user.email))
+            return redirect(url_for("admin_email_search.index", query=user.email))
 
         # Disable TOTP
         if had_totp:
@@ -1053,7 +1139,7 @@ class EmailSearchAdmin(BaseAdminView):
             f"Disabled 2FA ({', '.join(disabled_methods)}) for user {user.email}",
             "success",
         )
-        return redirect(url_for("admin.email_search.index", query=user.email))
+        return redirect(url_for("admin_email_search.index", query=user.email))
 
     @expose("/delete_user", methods=["POST"])
     def delete_user(self):
@@ -1063,22 +1149,22 @@ class EmailSearchAdmin(BaseAdminView):
 
         if not user_id:
             flash("Missing user_id", "error")
-            return redirect(url_for("admin.email_search.index"))
+            return redirect(url_for("admin_email_search.index"))
 
         try:
             user_id = int(user_id)
         except ValueError:
             flash("Invalid user_id", "error")
-            return redirect(url_for("admin.email_search.index"))
+            return redirect(url_for("admin_email_search.index"))
 
         user = User.get(user_id)
         if user is None:
             flash("User not found", "error")
-            return redirect(url_for("admin.email_search.index", query=user_id))
+            return redirect(url_for("admin_email_search.index", query=user_id))
 
         if not reason:
             flash("A reason is required to delete a user", "error")
-            return redirect(url_for("admin.email_search.index", query=user.email))
+            return redirect(url_for("admin_email_search.index", query=user.email))
 
         # Verify email confirmation matches
         if confirm_email != user.email:
@@ -1086,12 +1172,12 @@ class EmailSearchAdmin(BaseAdminView):
                 "Email confirmation does not match. User was not deleted.",
                 "error",
             )
-            return redirect(url_for("admin.email_search.index", query=user.email))
+            return redirect(url_for("admin_email_search.index", query=user.email))
 
         # Prevent deleting admin users
         if user.is_admin:
             flash("Cannot delete admin users", "error")
-            return redirect(url_for("admin.email_search.index", query=user.email))
+            return redirect(url_for("admin_email_search.index", query=user.email))
 
         user_email = user.email
 
@@ -1121,7 +1207,7 @@ class EmailSearchAdmin(BaseAdminView):
             f"Admin {current_user.email} permanently deleted user {user_email} (id={user_id})"
         )
         flash(f"User {user_email} has been permanently deleted", "success")
-        return redirect(url_for("admin.email_search.index"))
+        return redirect(url_for("admin_email_search.index"))
 
     @expose("/toggle_alias_status", methods=["POST"])
     def toggle_alias_status(self):
@@ -1130,24 +1216,24 @@ class EmailSearchAdmin(BaseAdminView):
 
         if not alias_id:
             flash("Missing alias_id", "error")
-            return redirect(url_for("admin.email_search.index"))
+            return redirect(url_for("admin_email_search.index"))
 
         try:
             alias_id = int(alias_id)
         except ValueError:
             flash("Invalid alias_id", "error")
-            return redirect(url_for("admin.email_search.index"))
+            return redirect(url_for("admin_email_search.index"))
 
         alias = Alias.get(alias_id)
         if alias is None:
             flash("Alias not found", "error")
-            return redirect(url_for("admin.email_search.index"))
+            return redirect(url_for("admin_email_search.index"))
 
         if not note:
             flash("A note is required.", "error")
             return redirect(
                 url_for(
-                    "admin.email_search.index", query=alias.email, search_type="alias"
+                    "admin_email_search.index", query=alias.email, search_type="alias"
                 )
             )
 
@@ -1184,7 +1270,7 @@ class EmailSearchAdmin(BaseAdminView):
         )
         flash(f"Alias {alias.email} has been {action_label}", "success")
         return redirect(
-            url_for("admin.email_search.index", query=alias.email, search_type="alias")
+            url_for("admin_email_search.index", query=alias.email, search_type="alias")
         )
 
     @expose("/delete_alias", methods=["POST"])
@@ -1195,24 +1281,24 @@ class EmailSearchAdmin(BaseAdminView):
 
         if not alias_id:
             flash("Missing alias_id", "error")
-            return redirect(url_for("admin.email_search.index"))
+            return redirect(url_for("admin_email_search.index"))
 
         try:
             alias_id = int(alias_id)
         except ValueError:
             flash("Invalid alias_id", "error")
-            return redirect(url_for("admin.email_search.index"))
+            return redirect(url_for("admin_email_search.index"))
 
         alias = Alias.get(alias_id)
         if alias is None:
             flash("Alias not found", "error")
-            return redirect(url_for("admin.email_search.index"))
+            return redirect(url_for("admin_email_search.index"))
 
         if confirm_email != alias.email:
             flash("Email confirmation does not match. Alias was not deleted.", "error")
             return redirect(
                 url_for(
-                    "admin.email_search.index", query=alias.email, search_type="alias"
+                    "admin_email_search.index", query=alias.email, search_type="alias"
                 )
             )
 
@@ -1223,7 +1309,7 @@ class EmailSearchAdmin(BaseAdminView):
             flash("Alias has no associated user and cannot be deleted.", "error")
             return redirect(
                 url_for(
-                    "admin.email_search.index", query=alias_email, search_type="alias"
+                    "admin_email_search.index", query=alias_email, search_type="alias"
                 )
             )
 
@@ -1252,10 +1338,10 @@ class EmailSearchAdmin(BaseAdminView):
         if user_email:
             return redirect(
                 url_for(
-                    "admin.email_search.index", query=user_email, search_type="email"
+                    "admin_email_search.index", query=user_email, search_type="email"
                 )
             )
-        return redirect(url_for("admin.email_search.index"))
+        return redirect(url_for("admin_email_search.index"))
 
     @expose("/send_mailbox_disable_warning", methods=["POST"])
     def send_mailbox_disable_warning(self):
@@ -1265,25 +1351,25 @@ class EmailSearchAdmin(BaseAdminView):
 
         if not mailbox_id:
             flash("Missing mailbox_id", "error")
-            return redirect(url_for("admin.email_search.index"))
+            return redirect(url_for("admin_email_search.index"))
 
         try:
             mailbox_id = int(mailbox_id)
         except ValueError:
             flash("Invalid mailbox_id", "error")
-            return redirect(url_for("admin.email_search.index"))
+            return redirect(url_for("admin_email_search.index"))
 
         mailbox = Mailbox.get(mailbox_id)
         if not mailbox:
             flash("Mailbox not found", "error")
-            return redirect(url_for("admin.email_search.index"))
+            return redirect(url_for("admin_email_search.index"))
 
         note = request.form.get("note", "").strip()
         if not note:
             flash("Note is required", "error")
             return redirect(
                 url_for(
-                    "admin.email_search.index", query=mailbox.email, search_type="email"
+                    "admin_email_search.index", query=mailbox.email, search_type="email"
                 )
             )
 
@@ -1296,7 +1382,7 @@ class EmailSearchAdmin(BaseAdminView):
 
         return redirect(
             url_for(
-                "admin.email_search.index", query=mailbox.email, search_type="email"
+                "admin_email_search.index", query=mailbox.email, search_type="email"
             )
         )
 
@@ -1308,18 +1394,18 @@ class EmailSearchAdmin(BaseAdminView):
 
         if not mailbox_id:
             flash("Missing mailbox_id", "error")
-            return redirect(url_for("admin.email_search.index"))
+            return redirect(url_for("admin_email_search.index"))
 
         try:
             mailbox_id = int(mailbox_id)
         except ValueError:
             flash("Invalid mailbox_id", "error")
-            return redirect(url_for("admin.email_search.index"))
+            return redirect(url_for("admin_email_search.index"))
 
         mailbox = Mailbox.get(mailbox_id)
         if not mailbox:
             flash("Mailbox not found", "error")
-            return redirect(url_for("admin.email_search.index"))
+            return redirect(url_for("admin_email_search.index"))
 
         if mailbox.is_admin_disabled():
             flash(f"Mailbox {mailbox.email} is already admin-disabled", "warning")
@@ -1337,9 +1423,47 @@ class EmailSearchAdmin(BaseAdminView):
 
         return redirect(
             url_for(
-                "admin.email_search.index", query=mailbox.email, search_type="email"
+                "admin_email_search.index", query=mailbox.email, search_type="email"
             )
         )
+
+    @expose("/delete_mailbox", methods=["POST"])
+    def delete_mailbox(self):
+        from app.mailbox_utils import MailboxError, admin_delete_mailbox
+
+        try:
+            mailbox_id = int(request.form.get("mailbox_id", ""))
+        except ValueError:
+            flash("Invalid mailbox_id", "error")
+            return redirect(url_for("admin_email_search.index"))
+
+        mailbox = Mailbox.get(mailbox_id)
+        if not mailbox:
+            flash("Mailbox not found", "error")
+            return redirect(url_for("admin_email_search.index"))
+
+        back = redirect(
+            url_for(
+                "admin_email_search.index", query=mailbox.email, search_type="email"
+            )
+        )
+        if request.form.get("confirm_email", "").strip() != mailbox.email:
+            flash("Confirmation email does not match the mailbox email", "error")
+            return back
+
+        email = mailbox.email
+        try:
+            target = admin_delete_mailbox(mailbox, User.get(current_user.id))
+        except MailboxError as e:
+            flash(f"Cannot delete mailbox {email}: {e}", "error")
+            return back
+
+        moved = f"aliases move to {target.email}" if target else "no aliases to move"
+        flash(f"Mailbox {email} scheduled for deletion, {moved}", "success")
+        LOG.warning(
+            f"Admin {current_user.email} scheduled deletion of mailbox {email} (id={mailbox_id}) transfer to {target.id if target else None}"
+        )
+        return back
 
     @expose("/admin_reenable_mailbox", methods=["POST"])
     def admin_reenable_mailbox(self):
@@ -1349,18 +1473,18 @@ class EmailSearchAdmin(BaseAdminView):
 
         if not mailbox_id:
             flash("Missing mailbox_id", "error")
-            return redirect(url_for("admin.email_search.index"))
+            return redirect(url_for("admin_email_search.index"))
 
         try:
             mailbox_id = int(mailbox_id)
         except ValueError:
             flash("Invalid mailbox_id", "error")
-            return redirect(url_for("admin.email_search.index"))
+            return redirect(url_for("admin_email_search.index"))
 
         mailbox = Mailbox.get(mailbox_id)
         if not mailbox:
             flash("Mailbox not found", "error")
-            return redirect(url_for("admin.email_search.index"))
+            return redirect(url_for("admin_email_search.index"))
 
         if not mailbox.is_admin_disabled():
             flash(f"Mailbox {mailbox.email} is not admin-disabled", "warning")
@@ -1378,7 +1502,7 @@ class EmailSearchAdmin(BaseAdminView):
 
         return redirect(
             url_for(
-                "admin.email_search.index", query=mailbox.email, search_type="email"
+                "admin_email_search.index", query=mailbox.email, search_type="email"
             )
         )
 
@@ -1388,24 +1512,24 @@ class EmailSearchAdmin(BaseAdminView):
 
         if not mailbox_id:
             flash("Missing mailbox_id", "error")
-            return redirect(url_for("admin.email_search.index"))
+            return redirect(url_for("admin_email_search.index"))
 
         try:
             mailbox_id = int(mailbox_id)
         except ValueError:
             flash("Invalid mailbox_id", "error")
-            return redirect(url_for("admin.email_search.index"))
+            return redirect(url_for("admin_email_search.index"))
 
         mailbox = Mailbox.get(mailbox_id)
         if not mailbox:
             flash("Mailbox not found", "error")
-            return redirect(url_for("admin.email_search.index"))
+            return redirect(url_for("admin_email_search.index"))
 
         if not mailbox.verified:
             flash(f"Cannot set unverified mailbox {mailbox.email} as default", "error")
             return redirect(
                 url_for(
-                    "admin.email_search.index", query=mailbox.email, search_type="email"
+                    "admin_email_search.index", query=mailbox.email, search_type="email"
                 )
             )
 
@@ -1415,7 +1539,7 @@ class EmailSearchAdmin(BaseAdminView):
             )
             return redirect(
                 url_for(
-                    "admin.email_search.index", query=mailbox.email, search_type="email"
+                    "admin_email_search.index", query=mailbox.email, search_type="email"
                 )
             )
 
@@ -1448,6 +1572,6 @@ class EmailSearchAdmin(BaseAdminView):
 
         return redirect(
             url_for(
-                "admin.email_search.index", query=mailbox.email, search_type="email"
+                "admin_email_search.index", query=mailbox.email, search_type="email"
             )
         )

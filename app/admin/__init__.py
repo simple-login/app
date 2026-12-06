@@ -7,6 +7,7 @@ from app.admin.email_log import EmailLogAdmin
 from app.admin.alias import AliasAdmin
 from app.admin.mailbox import MailboxAdmin
 from app.admin.coupon import CouponAdmin
+from app.admin.coupon_bulk import BulkCouponAdmin
 from app.admin.manual_subscription import ManualSubscriptionAdmin
 from app.admin.custom_domain import CustomDomainAdmin
 from app.admin.referral import ReferralAdmin
@@ -42,6 +43,7 @@ __all__ = [
     "AliasAdmin",
     "MailboxAdmin",
     "CouponAdmin",
+    "BulkCouponAdmin",
     "ManualSubscriptionAdmin",
     "CustomDomainAdmin",
     "ReferralAdmin",

@@ -406,11 +406,9 @@ def send_email(
     email_domain = from_addr[from_addr.find("@") + 1 :]
     add_dkim_signature(msg, email_domain)
 
-    transaction = TransactionalEmail.create(email=to_email, commit=True)
-
     # use a different envelope sender for each transactional email (aka VERP)
     sl_sendmail(
-        generate_verp_email(VerpType.transactional, transaction.id, from_domain),
+        commit_transactional_verp_email(to_email, from_domain),
         to_email,
         msg,
         retries=retries,
@@ -1714,6 +1712,25 @@ def generate_verp_email(
         encoded_signature,
         sender_domain or config.EMAIL_DOMAIN,
     ).lower()
+
+
+def commit_transactional_verp_email(to_email: str, sender_domain: str) -> str:
+    """Record a transactional email to `to_email`, commit, and return its VERP envelope sender.
+
+    The commit covers everything pending in the session, not only the new row,
+    whether or not transactional emails are stored. Call it right before
+    sl_sendmail so the DB connection is not held "idle in transaction" during the
+    SMTP round trip. ORM objects are expired by the commit, so read what the send
+    needs before calling this.
+    """
+    transactional_email = TransactionalEmail.create(email=to_email)
+    # assign transactional_email.id (no-op when transactional emails are not stored)
+    Session.flush()
+    verp_email = generate_verp_email(
+        VerpType.transactional, transactional_email.id, sender_domain
+    )
+    Session.commit()
+    return verp_email
 
 
 def _decode_verp_payload(email: str) -> Optional[list]:

@@ -1,8 +1,11 @@
 """Tests for admin email search functionality."""
 
+from urllib.parse import urlparse
+
 import arrow
 from flask import url_for
 
+from app.constants import JobType
 from app.db import Session
 from app.models import (
     User,
@@ -17,8 +20,9 @@ from app.models import (
     AuditLogActionEnum,
     Subscription,
     PlanEnum,
+    Job,
 )
-from app.admin.email_search import EmailSearchHelpers
+from app.admin.email_search import EmailSearchHelpers, find_related_users
 from app.proton.proton_partner import get_proton_partner
 from tests.utils import create_new_user, random_token
 
@@ -62,7 +66,7 @@ def test_email_search_page_loads(flask_client):
     """Test that the email search page loads without errors."""
     login_admin(flask_client)
 
-    r = flask_client.get(url_for("admin.email_search.index"))
+    r = flask_client.get(url_for("admin_email_search.index"))
     assert r.status_code == 200
     assert b"Email Search" in r.data
 
@@ -71,7 +75,7 @@ def test_email_search_empty_query(flask_client):
     """Test that empty query shows the search form."""
     login_admin(flask_client)
 
-    r = flask_client.get(url_for("admin.email_search.index"))
+    r = flask_client.get(url_for("admin_email_search.index"))
     assert r.status_code == 200
     assert b"Search Query" in r.data
 
@@ -85,12 +89,97 @@ def test_email_search_user_by_email(flask_client):
     Session.commit()
 
     r = flask_client.get(
-        url_for("admin.email_search.index"),
+        url_for("admin_email_search.index"),
         query_string={"query": test_user.email, "search_type": "email"},
     )
     assert r.status_code == 200
     assert test_user.email.encode() in r.data
     assert b"Account Information" in r.data
+
+
+def test_email_search_shows_users_with_equivalent_email(flask_client):
+    """A user whose email only differs by dots/+tag is surfaced, since it blocks the address."""
+    login_admin(flask_client)
+
+    local = f"eqv{random_token(8).lower()}"
+    other = create_new_user(email=f"{local}@proton.me")
+    Session.commit()
+
+    searched = f"{local[:3]}.{local[3:]}@proton.me"
+    r = flask_client.get(
+        url_for("admin_email_search.index"),
+        query_string={"query": searched, "search_type": "email"},
+    )
+    assert r.status_code == 200
+    assert b"Users with an equivalent email" in r.data
+    assert other.email.encode() in r.data
+
+
+def test_email_search_exact_user_not_listed_as_equivalent(flask_client):
+    login_admin(flask_client)
+
+    user = create_new_user(email=f"exact{random_token(8).lower()}@proton.me")
+    Session.commit()
+
+    r = flask_client.get(
+        url_for("admin_email_search.index"),
+        query_string={"query": user.email, "search_type": "email"},
+    )
+    assert r.status_code == 200
+    assert b"Users with an equivalent email" not in r.data
+
+
+def test_email_search_shows_related_accounts(flask_client):
+    """A sibling account linked through a mailbox email and a Proton link is surfaced with its status."""
+    login_admin(flask_client)
+
+    local = f"rel{random_token(8).lower()}"
+    main = create_new_user(email=f"{local}5@proton.me")
+    sibling = create_new_user(email=f"{local}ceo@proton.me")
+    sibling.disabled = True
+    PartnerUser.create(
+        user_id=sibling.id,
+        partner_id=get_proton_partner().id,
+        external_user_id=random_token(10),
+        partner_email=f"{local}.ceo@proton.me",
+    )
+    Mailbox.create(
+        user_id=main.id,
+        email=f"{local}.ceo@proton.me",
+        verified=True,
+        commit=True,
+    )
+    unrelated = create_new_user(email=f"unrelated{random_token(8).lower()}@proton.me")
+    Session.commit()
+
+    r = flask_client.get(
+        url_for("admin_email_search.index"),
+        query_string={"query": str(main.id), "search_type": "email"},
+    )
+    assert r.status_code == 200
+    assert b"Related accounts" in r.data
+    assert r.data.index(b"Related accounts") < r.data.index(b"Account Information")
+    assert sibling.email.encode() in r.data
+    assert b"Disabled" in r.data
+    assert unrelated.email.encode() not in r.data
+
+
+def test_find_related_users_reasons():
+    local = f"fr{random_token(8).lower()}"
+    main = create_new_user(email=f"{local}a@proton.me")
+    sibling = create_new_user(email=f"{local}b@proton.me")
+    Mailbox.create(
+        user_id=sibling.id, email=f"{local}.a@proton.me", verified=True, commit=True
+    )
+
+    related = find_related_users(main)
+
+    assert [user.id for user, _ in related] == [sibling.id]
+    assert related[0][1] == [f"Has mailbox {local}.a@proton.me"]
+
+
+def test_find_related_users_none():
+    assert find_related_users(create_new_user()) == []
 
 
 def test_email_search_user_by_id(flask_client):
@@ -102,7 +191,7 @@ def test_email_search_user_by_id(flask_client):
     Session.commit()
 
     r = flask_client.get(
-        url_for("admin.email_search.index"),
+        url_for("admin_email_search.index"),
         query_string={"query": str(test_user.id), "search_type": "email"},
     )
     assert r.status_code == 200
@@ -121,7 +210,7 @@ def test_email_search_no_regex_fallback(flask_client):
 
     # Regex pattern should NOT match in email search (exact match only)
     r = flask_client.get(
-        url_for("admin.email_search.index"),
+        url_for("admin_email_search.index"),
         query_string={
             "query": f"regextest_{unique_id}_.*@example.com",
             "search_type": "email",
@@ -148,7 +237,7 @@ def test_email_search_mailbox(flask_client):
     Session.commit()
 
     r = flask_client.get(
-        url_for("admin.email_search.index"),
+        url_for("admin_email_search.index"),
         query_string={"query": mailbox.email, "search_type": "email"},
     )
     assert r.status_code == 200
@@ -174,7 +263,7 @@ def test_email_search_partner_user(flask_client):
     Session.commit()
 
     r = flask_client.get(
-        url_for("admin.email_search.index"),
+        url_for("admin_email_search.index"),
         query_string={"query": partner_user.partner_email, "search_type": "email"},
     )
     assert r.status_code == 200
@@ -186,7 +275,7 @@ def test_email_search_no_results(flask_client):
     login_admin(flask_client)
 
     r = flask_client.get(
-        url_for("admin.email_search.index"),
+        url_for("admin_email_search.index"),
         query_string={"query": "nonexistent@nowhere.com", "search_type": "email"},
     )
     assert r.status_code == 200
@@ -208,7 +297,7 @@ def test_email_search_user_with_subscription(flask_client):
     Session.commit()
 
     r = flask_client.get(
-        url_for("admin.email_search.index"),
+        url_for("admin_email_search.index"),
         query_string={"query": test_user.email, "search_type": "email"},
     )
     assert r.status_code == 200
@@ -235,7 +324,7 @@ def test_email_search_user_with_paddle_subscription_shows_link(flask_client):
     Session.commit()
 
     r = flask_client.get(
-        url_for("admin.email_search.index"),
+        url_for("admin_email_search.index"),
         query_string={"query": test_user.email, "search_type": "email"},
     )
     assert r.status_code == 200
@@ -252,7 +341,7 @@ def test_email_search_user_without_paddle_subscription_has_no_link(flask_client)
     Session.commit()
 
     r = flask_client.get(
-        url_for("admin.email_search.index"),
+        url_for("admin_email_search.index"),
         query_string={"query": test_user.email, "search_type": "email"},
     )
     assert r.status_code == 200
@@ -281,7 +370,7 @@ def test_email_search_expired_paddle_subscription_still_shows_link(flask_client)
     assert test_user.get_paddle_subscription() is None
 
     r = flask_client.get(
-        url_for("admin.email_search.index"),
+        url_for("admin_email_search.index"),
         query_string={"query": test_user.email, "search_type": "email"},
     )
     assert r.status_code == 200
@@ -308,7 +397,7 @@ def test_email_search_user_with_audit_logs(flask_client):
     Session.commit()
 
     r = flask_client.get(
-        url_for("admin.email_search.index"),
+        url_for("admin_email_search.index"),
         query_string={"query": test_user.email, "search_type": "email"},
     )
     assert r.status_code == 200
@@ -333,7 +422,7 @@ def test_email_search_deleted_user_by_id_shows_audit_logs(flask_client):
     Session.commit()
 
     r = flask_client.get(
-        url_for("admin.email_search.index"),
+        url_for("admin_email_search.index"),
         query_string={"query": str(user_id), "search_type": "email"},
     )
     assert r.status_code == 200
@@ -349,7 +438,7 @@ def test_admin_delete_user_records_who_and_why(flask_client):
     user_id = test_user.id
 
     r = flask_client.post(
-        url_for("admin.email_search.delete_user"),
+        url_for("admin_email_search.delete_user"),
         data={
             "user_id": user_id,
             "confirm_email": test_user.email,
@@ -384,7 +473,7 @@ def test_admin_delete_user_requires_reason(flask_client):
     user_id = test_user.id
 
     r = flask_client.post(
-        url_for("admin.email_search.delete_user"),
+        url_for("admin_email_search.delete_user"),
         data={"user_id": user_id, "confirm_email": test_user.email, "reason": " "},
         follow_redirects=True,
     )
@@ -408,7 +497,7 @@ def test_email_search_user_with_abuse_logs(flask_client):
     Session.commit()
 
     r = flask_client.get(
-        url_for("admin.email_search.index"),
+        url_for("admin_email_search.index"),
         query_string={"query": test_user.email, "search_type": "email"},
     )
     assert r.status_code == 200
@@ -426,7 +515,7 @@ def test_alias_search_page_loads(flask_client):
     login_admin(flask_client)
 
     r = flask_client.get(
-        url_for("admin.email_search.index"),
+        url_for("admin_email_search.index"),
         query_string={"search_type": "alias"},
     )
     assert r.status_code == 200
@@ -447,7 +536,7 @@ def test_alias_search_by_email(flask_client):
     Session.commit()
 
     r = flask_client.get(
-        url_for("admin.email_search.index"),
+        url_for("admin_email_search.index"),
         query_string={"query": alias.email, "search_type": "alias"},
     )
     assert r.status_code == 200
@@ -478,7 +567,7 @@ def test_alias_search_no_regex_support(flask_client):
 
     # Regex pattern should not match - alias search only supports exact match
     r = flask_client.get(
-        url_for("admin.email_search.index"),
+        url_for("admin_email_search.index"),
         query_string={"query": "regex_alias_.*@sl.lan", "search_type": "alias"},
     )
     assert r.status_code == 200
@@ -509,7 +598,7 @@ def test_alias_search_deleted_alias(flask_client):
 
     # Now search for the deleted alias
     r = flask_client.get(
-        url_for("admin.email_search.index"),
+        url_for("admin_email_search.index"),
         query_string={"query": alias_email, "search_type": "alias"},
     )
     assert r.status_code == 200
@@ -522,7 +611,7 @@ def test_alias_search_no_results(flask_client):
     login_admin(flask_client)
 
     r = flask_client.get(
-        url_for("admin.email_search.index"),
+        url_for("admin_email_search.index"),
         query_string={"query": "nonexistent@sl.lan", "search_type": "alias"},
     )
     assert r.status_code == 200
@@ -545,17 +634,19 @@ def test_email_search_requires_admin(flask_client):
     )
 
     # Without follow_redirects, check for 302 redirect
-    r = flask_client.get(url_for("admin.email_search.index"))
+    r = flask_client.get(url_for("admin_email_search.index"))
     # Should be redirected (302) to dashboard
     assert r.status_code == 302
     # The redirect should be to dashboard, not to admin
-    assert "/admin" not in r.location or "dashboard" in r.location
+    # (only the path: the `next` query arg legitimately contains the admin URL)
+    location_path = urlparse(r.location).path
+    assert "/admin" not in location_path or "dashboard" in location_path
 
 
 def test_email_search_requires_login(flask_client):
     """Test that unauthenticated users cannot access email search."""
     r = flask_client.get(
-        url_for("admin.email_search.index"),
+        url_for("admin_email_search.index"),
         follow_redirects=True,
     )
     # Should be redirected to login
@@ -571,7 +662,7 @@ def test_search_type_defaults_to_email(flask_client):
     """Test that search type defaults to email."""
     login_admin(flask_client)
 
-    r = flask_client.get(url_for("admin.email_search.index"))
+    r = flask_client.get(url_for("admin_email_search.index"))
     assert r.status_code == 200
     # Check that email option is checked (radio button)
     assert b'value="email" checked' in r.data
@@ -582,7 +673,7 @@ def test_search_type_preserves_alias_selection(flask_client):
     login_admin(flask_client)
 
     r = flask_client.get(
-        url_for("admin.email_search.index"),
+        url_for("admin_email_search.index"),
         query_string={"query": "test", "search_type": "alias"},
     )
     assert r.status_code == 200
@@ -604,7 +695,7 @@ def test_mark_abuser_button_displayed(flask_client):
     Session.commit()
 
     r = flask_client.get(
-        url_for("admin.email_search.index"),
+        url_for("admin_email_search.index"),
         query_string={"query": test_user.email, "search_type": "email"},
     )
     assert r.status_code == 200
@@ -623,7 +714,7 @@ def test_unmark_abuser_button_displayed(flask_client):
     Session.commit()
 
     r = flask_client.get(
-        url_for("admin.email_search.index"),
+        url_for("admin_email_search.index"),
         query_string={"query": test_user.email, "search_type": "email"},
     )
     assert r.status_code == 200
@@ -645,7 +736,7 @@ def test_mark_abuser_success(flask_client):
 
     # Mark user as abuser
     r = flask_client.post(
-        url_for("admin.email_search.mark_abuser"),
+        url_for("admin_email_search.mark_abuser"),
         data={"user_id": user_id, "note": "Test abuse reason"},
         follow_redirects=True,
     )
@@ -672,7 +763,7 @@ def test_mark_abuser_requires_note(flask_client):
 
     # Try to mark user without a note
     r = flask_client.post(
-        url_for("admin.email_search.mark_abuser"),
+        url_for("admin_email_search.mark_abuser"),
         data={"user_id": test_user.id, "note": ""},
         follow_redirects=True,
     )
@@ -697,7 +788,7 @@ def test_unmark_abuser_success(flask_client):
 
     # Unmark user as abuser
     r = flask_client.post(
-        url_for("admin.email_search.unmark_abuser"),
+        url_for("admin_email_search.unmark_abuser"),
         data={"user_id": user_id, "note": "Test unmark reason"},
         follow_redirects=True,
     )
@@ -729,7 +820,7 @@ def test_unmark_abuser_requires_note(flask_client):
 
     # Try to unmark user without a note
     r = flask_client.post(
-        url_for("admin.email_search.unmark_abuser"),
+        url_for("admin_email_search.unmark_abuser"),
         data={"user_id": test_user.id, "note": ""},
         follow_redirects=True,
     )
@@ -764,7 +855,7 @@ def test_email_search_shows_custom_domains(flask_client):
     Session.commit()
 
     r = flask_client.get(
-        url_for("admin.email_search.index"),
+        url_for("admin_email_search.index"),
         query_string={"query": test_user.email, "search_type": "email"},
     )
     assert r.status_code == 200
@@ -805,7 +896,7 @@ def test_email_search_shows_domain_alias_counts(flask_client):
     Session.commit()
 
     r = flask_client.get(
-        url_for("admin.email_search.index"),
+        url_for("admin_email_search.index"),
         query_string={"query": test_user.email, "search_type": "email"},
     )
     assert r.status_code == 200
@@ -842,7 +933,7 @@ def test_regex_search_does_not_search_aliases(flask_client):
 
     # Regex search should NOT find aliases
     r = flask_client.get(
-        url_for("admin.email_search.index"),
+        url_for("admin_email_search.index"),
         query_string={
             "query": f"regextest_{unique_id}_.*@sl.lan",
             "search_type": "regex",
@@ -864,7 +955,7 @@ def test_regex_search_users(flask_client):
     Session.commit()
 
     r = flask_client.get(
-        url_for("admin.email_search.index"),
+        url_for("admin_email_search.index"),
         query_string={
             "query": f"regexuser_{unique_id}_.*@example.com",
             "search_type": "regex",
@@ -897,7 +988,7 @@ def test_regex_search_mailboxes(flask_client):
     Session.commit()
 
     r = flask_client.get(
-        url_for("admin.email_search.index"),
+        url_for("admin_email_search.index"),
         query_string={
             "query": f"regexmailbox_{unique_id}_.*@example.com",
             "search_type": "regex",
@@ -928,7 +1019,7 @@ def test_regex_search_across_multiple_tables(flask_client):
     Session.commit()
 
     r = flask_client.get(
-        url_for("admin.email_search.index"),
+        url_for("admin_email_search.index"),
         query_string={
             "query": f"alltest_{unique_id}.*",
             "search_type": "regex",
@@ -944,7 +1035,7 @@ def test_regex_search_radio_button_present(flask_client):
     """Test that the regex radio button is present on the page."""
     login_admin(flask_client)
 
-    r = flask_client.get(url_for("admin.email_search.index"))
+    r = flask_client.get(url_for("admin_email_search.index"))
     assert r.status_code == 200
     assert b'value="regex"' in r.data
     assert b"Regex" in r.data
@@ -955,7 +1046,7 @@ def test_regex_search_type_preserved(flask_client):
     login_admin(flask_client)
 
     r = flask_client.get(
-        url_for("admin.email_search.index"),
+        url_for("admin_email_search.index"),
         query_string={"query": "test.*", "search_type": "regex"},
     )
     assert r.status_code == 200
@@ -968,7 +1059,7 @@ def test_regex_search_no_results(flask_client):
     login_admin(flask_client)
 
     r = flask_client.get(
-        url_for("admin.email_search.index"),
+        url_for("admin_email_search.index"),
         query_string={
             "query": "nonexistent_regex_pattern_.*",
             "search_type": "regex",
@@ -1019,7 +1110,7 @@ def test_disable_2fa_totp_only(flask_client):
     assert user.enable_otp is True
 
     r = flask_client.post(
-        url_for("admin.email_search.disable_2fa"),
+        url_for("admin_email_search.disable_2fa"),
         data={"user_id": user_id},
         follow_redirects=True,
     )
@@ -1045,7 +1136,7 @@ def test_disable_2fa_fido_only(flask_client):
     assert Session.query(Fido).filter(Fido.user_id == user_id).count() == 1
 
     r = flask_client.post(
-        url_for("admin.email_search.disable_2fa"),
+        url_for("admin_email_search.disable_2fa"),
         data={"user_id": user_id},
         follow_redirects=True,
     )
@@ -1072,7 +1163,7 @@ def test_disable_2fa_totp_and_fido(flask_client):
     assert user.fido_uuid is not None
 
     r = flask_client.post(
-        url_for("admin.email_search.disable_2fa"),
+        url_for("admin_email_search.disable_2fa"),
         data={"user_id": user_id},
         follow_redirects=True,
     )
@@ -1117,7 +1208,7 @@ def test_disable_2fa_does_not_affect_other_users(flask_client):
     both_user_fido_uuid = both_user.fido_uuid
 
     r = flask_client.post(
-        url_for("admin.email_search.disable_2fa"),
+        url_for("admin_email_search.disable_2fa"),
         data={"user_id": target_user.id},
         follow_redirects=True,
     )
@@ -1153,7 +1244,7 @@ def test_disable_2fa_creates_audit_log(flask_client):
     user_id = user.id
 
     r = flask_client.post(
-        url_for("admin.email_search.disable_2fa"),
+        url_for("admin_email_search.disable_2fa"),
         data={"user_id": user_id},
         follow_redirects=True,
     )
@@ -1178,7 +1269,7 @@ def test_disable_2fa_invalid_user_id(flask_client):
     login_admin(flask_client)
 
     r = flask_client.post(
-        url_for("admin.email_search.disable_2fa"),
+        url_for("admin_email_search.disable_2fa"),
         data={"user_id": "not_a_number"},
         follow_redirects=True,
     )
@@ -1191,7 +1282,7 @@ def test_disable_2fa_nonexistent_user(flask_client):
     login_admin(flask_client)
 
     r = flask_client.post(
-        url_for("admin.email_search.disable_2fa"),
+        url_for("admin_email_search.disable_2fa"),
         data={"user_id": 999999999},
         follow_redirects=True,
     )
@@ -1204,9 +1295,80 @@ def test_disable_2fa_missing_user_id(flask_client):
     login_admin(flask_client)
 
     r = flask_client.post(
-        url_for("admin.email_search.disable_2fa"),
+        url_for("admin_email_search.disable_2fa"),
         data={},
         follow_redirects=True,
     )
     assert r.status_code == 200
     assert b"Missing user_id" in r.data
+
+
+def _delete_mailbox_setup(flask_client):
+    login_admin(flask_client)
+    user = create_new_user()
+    other = Mailbox.create(
+        user_id=user.id, email=random_token(10) + "@mailbox.lan", verified=True
+    )
+    Session.commit()
+    return user, other
+
+
+def test_delete_mailbox_button_and_modal_displayed(flask_client):
+    user, other = _delete_mailbox_setup(flask_client)
+    r = flask_client.get(
+        url_for("admin_email_search.index", query=other.email, search_type="email")
+    )
+    assert f"deleteMailboxModal{other.id}" in r.get_data(as_text=True)
+
+
+def test_delete_mailbox_requires_matching_confirmation(flask_client):
+    user, other = _delete_mailbox_setup(flask_client)
+    before = Session.query(Job).count()
+    flask_client.post(
+        url_for("admin_email_search.delete_mailbox"),
+        data={"mailbox_id": other.id, "confirm_email": "nope@example.com"},
+        follow_redirects=True,
+    )
+    assert Session.query(Job).count() == before
+
+
+def test_delete_mailbox_schedules_job_and_audit_log(flask_client):
+    user, other = _delete_mailbox_setup(flask_client)
+    r = flask_client.post(
+        url_for("admin_email_search.delete_mailbox"),
+        data={"mailbox_id": other.id, "confirm_email": other.email},
+        follow_redirects=True,
+    )
+    assert r.status_code == 200
+    job = (
+        Session.query(Job)
+        .filter(Job.name == JobType.DELETE_MAILBOX.value)
+        .order_by(Job.id.desc())
+        .first()
+    )
+    assert job.payload["mailbox_id"] == other.id
+    assert job.payload["transfer_mailbox_id"] == user.default_mailbox_id
+    assert (
+        Session.query(AdminAuditLog)
+        .filter_by(model_id=user.id, action=AuditLogActionEnum.delete_mailbox.value)
+        .count()
+        == 1
+    )
+
+
+def test_delete_default_mailbox_with_aliases_without_other_mailbox_refused(
+    flask_client,
+):
+    login_admin(flask_client)
+    user = create_new_user()
+    Alias.create_new_random(user)
+    Session.commit()
+    default = Mailbox.get(user.default_mailbox_id)
+    before = Session.query(Job).count()
+    flask_client.post(
+        url_for("admin_email_search.delete_mailbox"),
+        data={"mailbox_id": default.id, "confirm_email": default.email},
+        follow_redirects=True,
+    )
+    assert Session.query(Job).count() == before
+    assert user.default_mailbox_id == default.id
