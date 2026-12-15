@@ -503,6 +503,9 @@ NOREPLIES = sl_getenv("NOREPLIES", list) or list({NOREPLY_EMAIL, PARTNER_NOREPLY
 
 ALIAS_LIMIT = os.environ.get("ALIAS_LIMIT") or "100/day;50/hour;5/minute"
 
+# Shared per-user budget for contact creation through the API and the dashboard
+CONTACT_CREATION_LIMIT = os.environ.get("CONTACT_CREATION_LIMIT") or "100/6 hours"
+
 ENABLE_SPAM_ASSASSIN = "ENABLE_SPAM_ASSASSIN" in os.environ
 
 # Creating new "Sign in with SimpleLogin" clients is disabled unless this is set

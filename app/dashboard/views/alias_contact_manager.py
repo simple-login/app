@@ -15,6 +15,7 @@ from app.contact_utils import ContactCreateError
 from app.dashboard.base import dashboard_bp
 from app.db import Session
 from app.email_validation import is_valid_email
+from app.extensions import limiter
 from app.errors import (
     CannotCreateContactForReverseAlias,
     ErrContactErrorUpgradeNeeded,
@@ -199,6 +200,12 @@ def delete_contact(alias: Alias, contact_id: int):
 
 @dashboard_bp.route("/alias_contact_manager/<int:alias_id>/", methods=["GET", "POST"])
 @login_required
+@limiter.shared_limit(
+    config.CONTACT_CREATION_LIMIT,
+    scope="contact_creation",
+    key_func=lambda: f"userid:{current_user.id}",
+    exempt_when=lambda: request.form.get("form-name") != "create",
+)
 @parallel_limiter.lock(name="contact_creation")
 def alias_contact_manager(alias_id):
     highlight_contact_id = None

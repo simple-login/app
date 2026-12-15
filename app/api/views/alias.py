@@ -19,6 +19,7 @@ from app.api.serializer import (
     get_alias_info_v2,
     get_alias_infos_with_pagination_v3,
 )
+from app.config import CONTACT_CREATION_LIMIT
 from app.contact_utils import contact_toggle_block
 from app.dashboard.views.alias_contact_manager import create_contact
 from app.dashboard.views.alias_log import get_alias_log
@@ -418,6 +419,11 @@ def get_alias_contacts_route(alias_id):
 
 @api_bp.route("/aliases/<int:alias_id>/contacts", methods=["POST"])
 @require_api_auth
+@limiter.shared_limit(
+    CONTACT_CREATION_LIMIT,
+    scope="contact_creation",
+    key_func=lambda: f"userid:{g.user.id}",
+)
 def create_contact_route(alias_id):
     """
     Create contact for an alias
