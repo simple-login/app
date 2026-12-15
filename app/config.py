@@ -76,6 +76,26 @@ def get_env_csv(env_var: str, default: Optional[str]) -> list[str]:
     return [field.strip() for field in value.split(",") if field.strip()]
 
 
+_TRUE_VALUES = frozenset({"1", "true", "yes", "on"})
+_FALSE_VALUES = frozenset({"0", "false", "no", "off"})
+
+
+def get_env_bool(env_var: str, default: bool) -> bool:
+    """
+    Get an env variable as a boolean.
+    Accepts 1/true/yes/on and 0/false/no/off (case-insensitive).
+    Unset or empty returns default; anything else raises so typos fail loudly.
+    """
+    value = os.getenv(env_var, "").strip().lower()
+    if not value:
+        return default
+    if value in _TRUE_VALUES:
+        return True
+    if value in _FALSE_VALUES:
+        return False
+    raise ValueError(f"Invalid boolean for env var {env_var}: {value!r}")
+
+
 config_file = os.environ.get("CONFIG")
 if config_file:
     config_file = get_abs_path(config_file)
@@ -700,6 +720,15 @@ MAX_API_KEYS = int(os.environ.get("MAX_API_KEYS", 30))
 UPCLOUD_USERNAME = os.environ.get("UPCLOUD_USERNAME", None)
 UPCLOUD_PASSWORD = os.environ.get("UPCLOUD_PASSWORD", None)
 UPCLOUD_DB_ID = os.environ.get("UPCLOUD_DB_ID", None)
+
+# Monitoring config
+MONITOR_POSTFIX = get_env_bool("MONITOR_POSTFIX", True)
+MONITOR_DB_CONNECTIONS = get_env_bool("MONITOR_DB_CONNECTIONS", True)
+MONITOR_SYNC_EVENTS = get_env_bool("MONITOR_SYNC_EVENTS", True)
+MONITOR_JOBS = get_env_bool("MONITOR_JOBS", True)
+MONITOR_PGP_SIGNER_KEY = get_env_bool("MONITOR_PGP_SIGNER_KEY", True)
+# Exports Upcloud managed-DB metrics
+MONITOR_UPCLOUD_DB = get_env_bool("MONITOR_UPCLOUD_DB", False)
 
 STORE_TRANSACTIONAL_EMAILS = "STORE_TRANSACTIONAL_EMAILS" in os.environ
 
