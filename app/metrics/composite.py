@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping, Sequence
 
 from app.log import LOG
-from app.metrics.base import _P, _R, MetricsBackend, Tracer
+from app.metrics.base import _P, _R, GaugeRecorder, MetricsBackend, Tracer
 
 
 class CompositeBackend:
@@ -28,6 +28,13 @@ class CompositeBackend:
         """Fan out a metric."""
         for backend in self._backends:
             self._run(backend, "record_metric", name, value)
+
+    def set_gauge(self, name: str, value: float) -> None:
+        """Fan out a gauge, using ``record_metric`` where gauges are unsupported."""
+        for backend in self._backends:
+            supported = isinstance(backend, GaugeRecorder)
+            action = "set_gauge" if supported else "record_metric"
+            self._run(backend, action, name, value)
 
     def record_event(self, event_type: str, attributes: Mapping[str, object]) -> None:
         """Fan out an event."""

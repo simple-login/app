@@ -256,3 +256,21 @@ def test_prometheus_does_not_export_created_series():
 
     # The creation timestamp would show up as an extra "_created" gauge per series.
     assert "_created" not in generate_latest(registry).decode()
+
+
+def test_prometheus_set_gauge_keeps_last_value():
+    registry = prometheus_registry()
+    backend = PrometheusBackend(registry=registry, prefix="sl")
+
+    backend.set_gauge("Custom/key_expiry", 100)
+    backend.set_gauge("Custom/key_expiry", -7)
+
+    assert value_of(registry, "sl_custom_key_expiry") == -7
+
+
+def test_prometheus_set_gauge_conflicts_with_histogram():
+    backend = PrometheusBackend(registry=prometheus_registry(), prefix="sl")
+    backend.record_metric("Custom/x", 1)
+
+    with pytest.raises(MetricTypeConflictError):
+        backend.set_gauge("Custom/x", 1)
