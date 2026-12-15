@@ -152,7 +152,7 @@ def _log(user, alias, contact, created_at, is_reply=False, blocked=False) -> Ema
 
 
 def _make_contact(user, alias, website_email, created_at, name=None) -> Contact:
-    return Contact.create(
+    contact = Contact.create(
         user_id=user.id,
         alias_id=alias.id,
         website_email=website_email,
@@ -160,6 +160,8 @@ def _make_contact(user, alias, website_email, created_at, name=None) -> Contact:
         reply_email=f"{random_string(12)}@sl.lan",
         created_at=created_at,
     )
+    Session.flush()  # assign contact.id, needed by the email logs
+    return contact
 
 
 @pytest.fixture
