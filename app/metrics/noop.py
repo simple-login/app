@@ -17,6 +17,9 @@ class NoopBackend:
     def record_metric(self, name: str, value: float) -> None:
         """Discard the metric."""
 
+    def set_gauge(self, name: str, value: float) -> None:
+        """Discard the gauge value."""
+
     def record_event(self, event_type: str, attributes: Mapping[str, object]) -> None:
         """Discard the event."""
 

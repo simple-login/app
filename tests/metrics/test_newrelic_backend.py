@@ -57,3 +57,9 @@ def test_newrelic_backend_without_sdk_returns_the_function(monkeypatch):
     with monkeypatch.context() as patch:
         patch.setitem(sys.modules, "newrelic", None)
         assert backend.background_task(original) is original
+
+
+def test_newrelic_backend_set_gauge_records_custom_metric(fake_newrelic):
+    NewRelicBackend().set_gauge("Custom/g", -5.0)
+
+    assert fake_newrelic.metrics == [("Custom/g", -5.0)]

@@ -160,3 +160,38 @@ def test_prometheus_backend_is_registered_in_the_factory():
     backend = metrics.backend_from_name("prometheus")
 
     assert isinstance(backend, metrics.PrometheusBackend)
+
+
+def test_set_gauge_uses_the_gauge_capability():
+    from tests.metrics.utils import GaugeRecordingBackend
+
+    backend = GaugeRecordingBackend()
+    metrics.configure([backend])
+
+    metrics.set_gauge("Custom/g", 3.5)
+
+    assert backend.gauges == [("Custom/g", 3.5)]
+    assert backend.metrics == []
+
+
+def test_set_gauge_falls_back_to_record_metric():
+    from tests.metrics.utils import RecorderBackend
+
+    backend = RecorderBackend()
+    metrics.configure([backend])
+
+    metrics.set_gauge("Custom/g", 3.5)
+
+    assert backend.metrics == [("Custom/g", 3.5)]
+
+
+def test_set_gauge_composite_mixes_capabilities():
+    from tests.metrics.utils import GaugeRecordingBackend, RecorderBackend
+
+    gauge, plain = GaugeRecordingBackend(), RecorderBackend()
+    metrics.configure([gauge, plain])
+
+    metrics.set_gauge("Custom/g", 1)
+
+    assert gauge.gauges == [("Custom/g", 1)]
+    assert plain.metrics == [("Custom/g", 1)]

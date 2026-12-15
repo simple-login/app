@@ -80,3 +80,14 @@ class LogRecorder:
 
     def w(self, message: str) -> None:
         self.warnings.append(message)
+
+
+class GaugeRecordingBackend(RecorderBackend):
+    """Recorder also implementing the optional gauge capability."""
+
+    def __init__(self, name: str = "gauge-recorder") -> None:
+        super().__init__(name)
+        self.gauges: list[tuple[str, float]] = []
+
+    def set_gauge(self, name: str, value: float) -> None:
+        self.gauges.append((name, value))
