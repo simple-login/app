@@ -11,11 +11,18 @@ from app.dashboard.views.alias_contact_manager import (
 )
 from app.db import Session
 from app.models import (
+    ApiKey,
     Alias,
     Contact,
     EmailLog,
 )
-from tests.utils import create_new_user, login, random_email, random_string
+from tests.utils import (
+    create_new_user,
+    fix_rate_limit_after_request,
+    login,
+    random_email,
+    random_string,
+)
 
 
 def test_add_contact_success(flask_client):
@@ -311,3 +318,36 @@ def test_view_no_pagination_for_few_contacts(flask_client):
     r = flask_client.get(url, query_string={"page": 1})
     assert r.status_code == 200
     assert b"Contact navigation" in r.data
+
+def test_create_contact_rate_limited(flask_client):
+    config.DISABLE_RATE_LIMIT = False
+    user = login(flask_client)
+    alias = Alias.filter(Alias.user_id == user.id).first()
+    url = url_for("dashboard.alias_contact_manager", alias_id=alias.id)
+
+    def post(form_name: str, **extra):
+        r = flask_client.post(
+            url, data={"form-name": form_name, **extra}, follow_redirects=True
+        )
+        fix_rate_limit_after_request()
+        return r
+
+    for _ in range(100):
+        assert post("create", email=random_email()).status_code != 429
+    assert post("create", email=random_email()).status_code == 429
+
+    # Other requests are not limited
+    assert post("search", query="a").status_code != 429
+    r = flask_client.get(url)
+    fix_rate_limit_after_request()
+    assert r.status_code != 429
+
+    # The budget is shared with the API
+    api_key = ApiKey.create(user.id, "for test", commit=True)
+    r = flask_client.post(
+        url_for("api.create_contact_route", alias_id=alias.id),
+        headers={"Authentication": api_key.code},
+        json={"contact": random_email()},
+    )
+    fix_rate_limit_after_request()
+    assert r.status_code == 429
