@@ -319,6 +319,7 @@ def test_view_no_pagination_for_few_contacts(flask_client):
     assert r.status_code == 200
     assert b"Contact navigation" in r.data
 
+
 def test_create_contact_rate_limited(flask_client):
     config.DISABLE_RATE_LIMIT = False
     user = login(flask_client)
