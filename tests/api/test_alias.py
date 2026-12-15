@@ -774,8 +774,9 @@ def test_cannot_create_alias_with_admin_disabled_mailbox_via_api(flask_client):
         assert r.status_code >= 400
 
 
-def test_create_contact_route_rate_limited(flask_client):
+def test_create_contact_route_rate_limited(flask_client, monkeypatch):
     config.DISABLE_RATE_LIMIT = False
+    monkeypatch.setattr(config, "CONTACT_CREATION_LIMIT", "3/day")
     user, api_key = get_new_user_and_api_key()
     alias = Alias.create_new_random(user)
     Session.commit()
@@ -789,6 +790,6 @@ def test_create_contact_route_rate_limited(flask_client):
         fix_rate_limit_after_request()
         return r
 
-    for _ in range(100):
+    for _ in range(3):
         assert create().status_code != 429
     assert create().status_code == 429
