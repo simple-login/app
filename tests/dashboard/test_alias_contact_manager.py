@@ -73,7 +73,6 @@ def test_add_contact_success(flask_client):
     assert "Invalid email format. Email must be either email@example.com" in str(r.data)
 
 
-# TODO: remove once EmailLog.alias_id joins land (see docs/contact-search-performance.md)
 def _legacy_get_contact_infos(
     alias: Alias, page=0, contact_id=None, query: str = ""
 ) -> list[ContactInfo]:

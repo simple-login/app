@@ -102,8 +102,7 @@ def get_contact_infos(
     """if contact_id is set, only return the contact info for this contact"""
     # Narrow down the contacts first, so email_log is only summed for them.
     # EmailLog.alias_id is deliberately not used in the joins below: the column
-    # is nullable and was never reliably backfilled, see
-    # docs/contact-search-performance.md
+    # is nullable and was never reliably backfilled, so old rows may be NULL.
     matched_filter = Session.query(Contact.id).filter(Contact.alias_id == alias.id)
     if query:
         matched_filter = matched_filter.filter(
