@@ -42,12 +42,17 @@ The template only uses `nb_contact > PAGE_LIMIT or page > 0`, so the count is ca
 `LIMIT PAGE_LIMIT + 1`. The UI is unchanged.
 
 ## EXPLAIN comparison
-Not yet produced: the test Postgres was unreachable in the implementation run, so no
-plans are reported (nothing is made up). To reproduce, compile both queries with
-`literal_binds` on the postgres dialect and run `EXPLAIN (ANALYZE, BUFFERS, TIMING OFF)`
-on a copy of representative data (`scripts/benchmark_contact_search.sql` builds a skewed
-dataset). Expect `ix_email_log_contact_id` for narrow searches and a sequential scan when
-many contacts match. A tiny dataset is illustrative only.
+Run on an empty alias in the test Postgres 17 (`EXPLAIN (ANALYZE, BUFFERS, TIMING OFF)`,
+both queries compiled with `literal_binds`, search `example`). **Tiny dataset: illustrative
+only, no timings can be inferred.**
+- Legacy: the `GroupAggregate` over `uq_contact` + `ix_email_log_contact_id` covers every
+  contact of the alias (no `Filter`); the `ILIKE` is applied only in the outer scan.
+- New: the same `ILIKE` filter is applied on the `uq_contact` scan feeding the
+  `GroupAggregate`, so `email_log` is only visited for matching contacts.
+
+To reproduce on representative data, compile both queries the same way and run EXPLAIN on a
+copy of the data (`scripts/benchmark_contact_search.sql` builds a skewed dataset). Expect
+`ix_email_log_contact_id` for narrow searches and a sequential scan when many contacts match.
 
 ## Trigram evaluation (optional, no migration added)
 Candidates: B-tree only; `GIN (website_email gin_trgm_ops)`; `GIN (name gin_trgm_ops)`;
