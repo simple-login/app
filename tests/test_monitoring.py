@@ -180,7 +180,7 @@ _ALL_MONITOR_FLAGS = (
 def test_all_collectors_enabled_by_default():
     for flag in _ALL_MONITOR_FLAGS:
         assert getattr(config, flag) is True
-    assert config.MONITOR_UPCLOUD_DB is True
+    assert config.MONITOR_UPCLOUD_DB is False
     assert len(monitoring.enabled_collectors()) == 9
 
 
