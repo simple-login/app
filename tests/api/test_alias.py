@@ -1,4 +1,7 @@
+from unittest import mock
+
 import arrow
+import werkzeug.exceptions
 from flask import url_for
 
 # Need to import directly from config to allow modification from the tests
@@ -502,6 +505,42 @@ def test_create_contact_route(flask_client):
     )
     assert r.status_code == 200
     assert r.json["existed"]
+
+
+def test_create_contact_route_checks_rate_limit(flask_client):
+    user, api_key = get_new_user_and_api_key()
+    alias = Alias.create_new_random(user)
+    Session.commit()
+
+    with mock.patch("app.rate_limiter.check_bucket_limit") as check:
+        r = flask_client.post(
+            url_for("api.create_contact_route", alias_id=alias.id),
+            headers={"Authentication": api_key.code},
+            json={"contact": "first@example.com"},
+        )
+
+    assert r.status_code == 201
+    check.assert_called_once_with(f"contact_create_21600:{user.id}", 100, 21600)
+
+
+def test_create_contact_route_rate_limited(flask_client):
+    user, api_key = get_new_user_and_api_key()
+    alias = Alias.create_new_random(user)
+    Session.commit()
+
+    with mock.patch(
+        "app.rate_limiter.check_bucket_limit",
+        side_effect=werkzeug.exceptions.TooManyRequests(),
+    ):
+        r = flask_client.post(
+            url_for("api.create_contact_route", alias_id=alias.id),
+            headers={"Authentication": api_key.code},
+            json={"contact": "first@example.com"},
+        )
+
+    assert r.status_code == 429
+    assert r.json == {"error": "Rate limit exceeded"}
+    assert Contact.filter_by(alias_id=alias.id).count() == 0
 
 
 def test_create_contact_route_invalid_alias(flask_client):

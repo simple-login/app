@@ -10,7 +10,7 @@ from sqlalchemy import and_, func, case
 from wtforms import StringField, validators, ValidationError
 
 # Need to import directly from config to allow modification from the tests
-from app import config, parallel_limiter, contact_utils
+from app import config, parallel_limiter, contact_utils, rate_limiter
 from app.alias_audit_log_utils import emit_alias_audit_log, AliasAuditLogAction
 from app.contact_utils import ContactCreateError
 from app.dashboard.base import dashboard_bp
@@ -57,9 +57,14 @@ def create_contact(alias: Alias, contact_address: str) -> Contact:
      - ErrAddressInvalid
      - ErrContactAlreadyExists
      - ErrContactUpgradeNeeded - If DISABLE_CREATE_CONTACTS_FOR_FREE_USERS this exception will be raised for new free users
+     - werkzeug TooManyRequests (429) if the per-user contact creation limit is hit
     """
     if not contact_address:
         raise ErrAddressInvalid("Empty address")
+    for hits, seconds in config.CONTACT_CREATE_RATE_LIMIT:
+        rate_limiter.check_bucket_limit(
+            f"contact_create_{seconds}:{alias.user_id}", hits, seconds
+        )
     output = contact_utils.create_contact(email=contact_address, alias=alias)
     if output.error == ContactCreateError.InvalidEmail:
         raise ErrAddressInvalid(contact_address)
