@@ -4,7 +4,7 @@ import os
 import subprocess
 from datetime import datetime, timezone
 from time import sleep
-from typing import List, Dict
+from typing import Callable, Dict, List
 
 import arrow
 from sl_pgp import PgpException, parse_key
@@ -251,21 +251,47 @@ def log_failed_jobs():
     metrics.record_metric("Custom/failed_jobs", failed_jobs)
 
 
+def enabled_collectors() -> list[Callable[[], None]]:
+    """Collectors to run each tick, filtered by the MONITOR_* config flags."""
+    groups: list[tuple[bool, list[Callable[[], None]]]] = [
+        (config.MONITOR_POSTFIX, [log_postfix_metrics]),
+        (
+            config.MONITOR_DB_CONNECTIONS,
+            [log_nb_db_connection, log_nb_db_connection_by_app_name],
+        ),
+        (
+            config.MONITOR_SYNC_EVENTS,
+            [
+                log_pending_to_process_events,
+                log_events_pending_dead_letter,
+                log_failed_events,
+            ],
+        ),
+        (config.MONITOR_JOBS, [log_jobs_to_run, log_failed_jobs]),
+        (config.MONITOR_PGP_SIGNER_KEY, [log_pgp_signer_key_expiration]),
+    ]
+    return [fn for enabled, fns in groups if enabled for fn in fns]
+
+
 if __name__ == "__main__":
-    exporter = MetricExporter(get_newrelic_license())
+    collectors = enabled_collectors()
+    # Only build the exporter when needed: it requires the Upcloud credentials
+    # and the New Relic config file, and raises at startup without them.
+    exporter = (
+        MetricExporter(get_newrelic_license()) if config.MONITOR_UPCLOUD_DB else None
+    )
+    LOG.i(
+        "Monitoring enabled for: %s%s",
+        [fn.__name__ for fn in collectors],
+        " + upcloud db" if exporter else "",
+    )
     while True:
-        log_postfix_metrics()
-        log_nb_db_connection()
-        log_pending_to_process_events()
-        log_events_pending_dead_letter()
-        log_failed_events()
-        log_nb_db_connection_by_app_name()
-        log_jobs_to_run()
-        log_failed_jobs()
-        log_pgp_signer_key_expiration()
+        for collector in collectors:
+            collector()
         Session.close()
 
-        exporter.run()
+        if exporter is not None:
+            exporter.run()
 
         # 1 min
         sleep(60)

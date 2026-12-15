@@ -166,3 +166,72 @@ def test_signing_subkey_expiring_first_wins(monkeypatch):
 
     ((_, value),) = backend.gauges
     assert timedelta(days=1, hours=23) < timedelta(seconds=value) <= timedelta(days=2)
+
+
+_ALL_MONITOR_FLAGS = (
+    "MONITOR_POSTFIX",
+    "MONITOR_DB_CONNECTIONS",
+    "MONITOR_SYNC_EVENTS",
+    "MONITOR_JOBS",
+    "MONITOR_PGP_SIGNER_KEY",
+)
+
+
+def test_all_collectors_enabled_by_default():
+    for flag in _ALL_MONITOR_FLAGS:
+        assert getattr(config, flag) is True
+    assert config.MONITOR_UPCLOUD_DB is True
+    assert len(monitoring.enabled_collectors()) == 9
+
+
+def test_disabled_monitor_groups_are_skipped(monkeypatch):
+    monkeypatch.setattr(config, "MONITOR_POSTFIX", False)
+    monkeypatch.setattr(config, "MONITOR_SYNC_EVENTS", False)
+
+    collectors = monitoring.enabled_collectors()
+
+    assert monitoring.log_postfix_metrics not in collectors
+    assert monitoring.log_pending_to_process_events not in collectors
+    assert monitoring.log_events_pending_dead_letter not in collectors
+    assert monitoring.log_failed_events not in collectors
+    assert monitoring.log_nb_db_connection in collectors
+    assert monitoring.log_failed_jobs in collectors
+    assert monitoring.log_pgp_signer_key_expiration in collectors
+
+
+def test_everything_disabled(monkeypatch):
+    for flag in _ALL_MONITOR_FLAGS:
+        monkeypatch.setattr(config, flag, False)
+
+    assert monitoring.enabled_collectors() == []
+
+
+@pytest.mark.parametrize(
+    "raw,expected",
+    [
+        (None, True),
+        ("", True),
+        ("true", True),
+        ("1", True),
+        (" YES ", True),
+        ("on", True),
+        ("false", False),
+        ("0", False),
+        ("No", False),
+        ("off", False),
+    ],
+)
+def test_get_env_bool(monkeypatch, raw, expected):
+    if raw is None:
+        monkeypatch.delenv("SL_TEST_BOOL", raising=False)
+    else:
+        monkeypatch.setenv("SL_TEST_BOOL", raw)
+
+    assert config.get_env_bool("SL_TEST_BOOL", True) is expected
+
+
+def test_get_env_bool_rejects_typos(monkeypatch):
+    monkeypatch.setenv("SL_TEST_BOOL", "flase")
+
+    with pytest.raises(ValueError, match="SL_TEST_BOOL"):
+        config.get_env_bool("SL_TEST_BOOL", True)
