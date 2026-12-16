@@ -15,6 +15,7 @@ from app.models import JobState
 from app.config import JOB_MAX_ATTEMPTS, JOB_TAKEN_RETRY_WAIT_MINS
 from app.db import Session
 from app.log import LOG
+from app.metrics_server import start_metrics_server_from_config
 from job_runner import get_jobs_to_run_query
 from monitor.metric_exporter import MetricExporter
 
@@ -285,6 +286,7 @@ if __name__ == "__main__":
         [fn.__name__ for fn in collectors],
         " + upcloud db" if exporter else "",
     )
+    start_metrics_server_from_config("monitoring")
     while True:
         for collector in collectors:
             collector()
