@@ -1,3 +1,4 @@
+import sqlalchemy as sa
 import arrow
 
 import cron
@@ -206,3 +207,68 @@ def test_cleanup_users():
         f"the {cron.DELETE_GRACE_DAYS} days grace period has expired"
         in audit_log.message
     )
+
+
+def _create_expired_user_id() -> int:
+    user = create_new_user()
+    user.delete_on = arrow.now().shift(days=-(cron.DELETE_GRACE_DAYS + 1))
+    Session.commit()
+    return user.id
+
+
+def _deleted_audit_log(user_id: int):
+    return UserAuditLog.get_by(
+        user_id=user_id, action=UserAuditLogAction.DeleteUser.value
+    )
+
+
+def _run_cleanup_with_interference(monkeypatch, interfere) -> None:
+    """Run the cron; `interfere` is called once, during the first user's audit."""
+    original = cron.emit_user_deleted_audit_log
+    calls = []
+
+    def wrapper(*args, **kwargs):
+        if not calls:
+            calls.append(1)
+            interfere()
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(cron, "emit_user_deleted_audit_log", wrapper)
+    cron.clear_users_scheduled_to_be_deleted()
+
+
+def test_cleanup_users_candidate_vanishes_during_run(flask_client, monkeypatch):
+    first, vanishing, last = (_create_expired_user_id() for _ in range(3))
+
+    def remove_candidate():
+        Session.execute(sa.text("DELETE FROM users WHERE id = :id"), {"id": vanishing})
+
+    _run_cleanup_with_interference(monkeypatch, remove_candidate)
+
+    assert User.get(first) is None
+    assert User.get(last) is None
+    assert _deleted_audit_log(first) is not None
+    assert _deleted_audit_log(last) is not None
+    assert _deleted_audit_log(vanishing) is None
+
+
+def test_cleanup_users_candidate_cancelled_during_run(flask_client, monkeypatch):
+    first, cancelled, last = (_create_expired_user_id() for _ in range(3))
+
+    def cancel_deletion():
+        User.get(cancelled).delete_on = None
+        Session.flush()
+
+    _run_cleanup_with_interference(monkeypatch, cancel_deletion)
+
+    assert User.get(first) is None
+    assert User.get(last) is None
+    assert User.get(cancelled) is not None
+    assert _deleted_audit_log(cancelled) is None
+
+
+def test_cleanup_users_dry_run(flask_client):
+    user_id = _create_expired_user_id()
+    cron.clear_users_scheduled_to_be_deleted(dry_run=True)
+    assert User.get(user_id) is not None
+    assert _deleted_audit_log(user_id) is None

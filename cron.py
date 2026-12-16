@@ -5,7 +5,7 @@ from typing import List, Tuple, Optional
 
 import arrow
 import requests
-from sqlalchemy import func, desc, or_, and_
+from sqlalchemy import func, desc, or_
 from sqlalchemy.ext.compiler import compiles
 from sqlalchemy.orm import joinedload
 from sqlalchemy.orm.exc import ObjectDeletedError
@@ -1230,13 +1230,21 @@ def notify_hibp():
 
 
 def clear_users_scheduled_to_be_deleted(dry_run=False):
-    users: List[User] = User.filter(
-        and_(
-            User.delete_on.isnot(None),
-            User.delete_on <= arrow.now().shift(days=-DELETE_GRACE_DAYS),
-        )
-    ).all()
-    for user in users:
+    cutoff = arrow.now().shift(days=-DELETE_GRACE_DAYS)
+    user_ids = [
+        row[0]
+        for row in Session.query(User.id)
+        .filter(User.delete_on.isnot(None), User.delete_on <= cutoff)
+        .order_by(User.id)
+        .all()
+    ]
+    for user_id in user_ids:
+        # Re-fetch: earlier iterations commit, so the row may have been removed
+        # or rescheduled since the candidates were selected.
+        user = User.get(user_id)
+        if user is None or user.delete_on is None or user.delete_on > cutoff:
+            LOG.i(f"Skipping user {user_id}: no longer scheduled for deletion")
+            continue
         LOG.i(
             f"Scheduled deletion of user {user} with scheduled delete on {user.delete_on}"
         )
