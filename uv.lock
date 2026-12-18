@@ -108,6 +108,25 @@ wheels = [
 ]
 
 [[package]]
+name = "alembic-gauntlet"
+version = "0.5.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "alembic" },
+    { name = "pytest" },
+    { name = "sqlalchemy", extra = ["asyncio"] },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/33/8b/8340f0ec69e19957087d72dc5cc28166024983d7bc6aa1422ddbb3a569b4/alembic_gauntlet-0.5.0.tar.gz", hash = "sha256:4461b1345ac655734c5b4adf152c853e5d78e1ca4ebe512b4c130aa8fddd91b8", size = 23978, upload-time = "2026-12-17T20:57:55.212Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/26/d5/54441c7033e8ae878c37ac752ea5f258a8024ec2d9414927161394d4685a/alembic_gauntlet-0.5.0-py3-none-any.whl", hash = "sha256:8fdb905d02014718ac205e38ece40d95048ebf52193d4242dfb76b18242e04eb", size = 31399, upload-time = "2026-12-17T20:57:53.872Z" },
+]
+
+[package.optional-dependencies]
+asyncio = [
+    { name = "pytest-asyncio" },
+]
+
+[[package]]
 name = "appnope"
 version = "0.1.0"
 source = { registry = "https://pypi.org/simple" }
@@ -1579,6 +1598,19 @@ wheels = [
 ]
 
 [[package]]
+name = "pytest-asyncio"
+version = "1.5.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "pytest" },
+    { name = "typing-extensions" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/2c/de/80724f9b5b9eca1a654179cae6edc51aaa0a355a9834a736e2a188b91780/pytest_asyncio-1.5.0.tar.gz", hash = "sha256:92c8fa83ca419fd0d4bd6a34df6520dae435841d3733c319343249492adf37f7", size = 146227, upload-time = "2026-11-12T16:35:49.845Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/27/2d/e600d8f47597a803641704aba367c7266cd621f86561ec36da9888f160ec/pytest_asyncio-1.5.0-py3-none-any.whl", hash = "sha256:557f255ee03cc84f84a8d5f438bc9c6e0f714bf86970ae743c7ecb5a38d7e07d", size = 17215, upload-time = "2026-11-12T16:35:48.446Z" },
+]
+
+[[package]]
 name = "pytest-cov"
 version = "7.1.0"
 source = { registry = "https://pypi.org/simple" }
@@ -1880,6 +1912,7 @@ dependencies = [
 
 [package.dev-dependencies]
 dev = [
+    { name = "alembic-gauntlet", extra = ["asyncio"] },
     { name = "black" },
     { name = "djlint" },
     { name = "pre-commit" },
@@ -1960,6 +1993,7 @@ requires-dist = [
 
 [package.metadata.requires-dev]
 dev = [
+    { name = "alembic-gauntlet", extras = ["asyncio"], specifier = "~=0.5.0" },
     { name = "black", specifier = "~=22.12.0" },
     { name = "djlint", specifier = "==1.35.3" },
     { name = "pre-commit", specifier = "~=4.1.0" },
@@ -2008,6 +2042,11 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/56/cf/5aeba3a21cd38c3395b1f1b5a8d09f4facffc0e039d599a12d191950f693/sqlalchemy-2.1.9-cp312-cp312-win_amd64.whl", hash = "sha256:c75ef03c2ad895480748a081a968314e5e6f1f6a48b3cc65c6d664fdfc5110e8", size = 2447652, upload-time = "2026-11-16T21:18:20.572Z" },
     { url = "https://files.pythonhosted.org/packages/7e/d3/aac5468e5a608d6bde10bb10884010f53d3097d1638ddbdcec0591f8517b/sqlalchemy-2.1.9-cp312-cp312-win_arm64.whl", hash = "sha256:ec9224840e51d03d28ec1e55a01b01b114fa44c0e113deab6d46fb39492e8523", size = 2412094, upload-time = "2026-11-16T21:53:35.75Z" },
     { url = "https://files.pythonhosted.org/packages/7a/ee/9926603a1f7e88b41bc0d1e068e889fc84981553fb4e6037426d6b174da3/sqlalchemy-2.1.9-py3-none-any.whl", hash = "sha256:449fed5c2caa3b278cc57499d09db001fb3f28dc7f18affc48142aee4dcc0cdf", size = 2071860, upload-time = "2026-11-16T21:16:28.413Z" },
+]
+
+[package.optional-dependencies]
+asyncio = [
+    { name = "greenlet" },
 ]
 
 [[package]]

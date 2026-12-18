@@ -67,6 +67,20 @@ def run_migrations_online():
     and associate a connection with the context.
 
     """
+    connection = config.attributes.get("connection")
+    if connection is not None:
+        # Injected by alembic-gauntlet in the migration tests: run on its connection,
+        # with the version table in the schema it created for the test.
+        context.configure(
+            connection=connection,
+            target_metadata=target_metadata,
+            compare_type=False,
+            version_table_schema=config.attributes.get("target_schema"),
+        )
+        with context.begin_transaction():
+            context.run_migrations()
+        return
+
     connectable = engine_from_config(
         config.get_section(config.config_ini_section),
         prefix="sqlalchemy.",
