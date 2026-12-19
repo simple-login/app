@@ -1041,23 +1041,24 @@ def _get_message_id_matchings_for_user(
 
 def replace_sl_message_id_by_original_message_id(msg, user: User) -> None:
     in_reply_to = (
-        str(msg[headers.IN_REPLY_TO]).strip() if msg[headers.IN_REPLY_TO] else None
+        str(msg[headers.IN_REPLY_TO]).split() if msg[headers.IN_REPLY_TO] else []
     )
     references = str(msg[headers.REFERENCES]).split() if msg[headers.REFERENCES] else []
 
-    candidates = list(set(references + ([in_reply_to] if in_reply_to else [])))
+    candidates = list(set(references + in_reply_to))
     originals = _get_message_id_matchings_for_user(candidates, user.id)
 
     # Replace SL Message-ID by original one in In-Reply-To header
-    if in_reply_to in originals:
+    if any(message_id in originals for message_id in in_reply_to):
         LOG.d("replace SL message id by original one in in-reply-to header")
         del msg[headers.IN_REPLY_TO]
-        msg[headers.IN_REPLY_TO] = originals[in_reply_to]
+        msg[headers.IN_REPLY_TO] = " ".join(
+            originals.get(message_id, message_id) for message_id in in_reply_to
+        )
 
     # Replace SL Message-ID by original Message-ID in References header
-    if msg[headers.REFERENCES]:
-        if any(message_id in originals for message_id in references):
-            LOG.d("replace SL message id by original one in references header")
+    if any(message_id in originals for message_id in references):
+        LOG.d("replace SL message id by original one in references header")
         del msg[headers.REFERENCES]
         msg[headers.REFERENCES] = " ".join(
             originals.get(message_id, message_id) for message_id in references
@@ -1447,11 +1448,34 @@ Email sent on behalf of alias {alias.email} using mailbox {mailbox.email}""",
     )
 
 
+def _get_sl_message_id_matchings_for_user(
+    original_message_ids: List[str], user_id: int
+) -> Dict[str, str]:
+    """
+    Return {original_message_id: sl_message_id} for the matchings created by
+    an email log of this user, using a single query.
+    """
+    if not original_message_ids:
+        return {}
+    rows = (
+        Session.query(
+            MessageIDMatching.original_message_id, MessageIDMatching.sl_message_id
+        )
+        .join(EmailLog, MessageIDMatching.email_log_id == EmailLog.id)
+        .filter(
+            MessageIDMatching.original_message_id.in_(original_message_ids),
+            EmailLog.user_id == user_id,
+        )
+        .all()
+    )
+    return {original_id: sl_id for original_id, sl_id in rows}
+
+
 @sentry_sdk.trace
 def replace_original_message_id(alias: Alias, email_log: EmailLog, msg: Message):
     """
     Replace original Message-ID by SL-Message-ID during the reply phase
-    for "message-id" and "References" headers
+    for "message-id", "References" and "In-Reply-To" headers
     """
     original_message_id = msg[headers.MESSAGE_ID]
     if original_message_id:
@@ -1496,24 +1520,27 @@ def replace_original_message_id(alias: Alias, email_log: EmailLog, msg: Message)
     email_log.sl_message_id = sl_message_id
     Session.commit()
 
-    # Replace all original headers in References header by SL Message ID header if needed
-    if msg[headers.REFERENCES]:
-        message_ids = str(msg[headers.REFERENCES]).split()
-        new_message_ids = []
-        for message_id in message_ids:
-            matching = MessageIDMatching.get_by(original_message_id=message_id)
-            if matching:
-                LOG.d(
-                    "replace original message id by SL one, %s -> %s",
-                    message_id,
-                    matching.sl_message_id,
-                )
-                new_message_ids.append(matching.sl_message_id)
-            else:
-                new_message_ids.append(message_id)
+    in_reply_to = (
+        str(msg[headers.IN_REPLY_TO]).split() if msg[headers.IN_REPLY_TO] else []
+    )
+    references = str(msg[headers.REFERENCES]).split() if msg[headers.REFERENCES] else []
 
+    candidates = list(set(references + in_reply_to))
+    sl_message_ids = _get_sl_message_id_matchings_for_user(candidates, alias.user_id)
+
+    if any(message_id in sl_message_ids for message_id in in_reply_to):
+        LOG.d("replace original message id by SL one in in-reply-to header")
+        del msg[headers.IN_REPLY_TO]
+        msg[headers.IN_REPLY_TO] = " ".join(
+            sl_message_ids.get(message_id, message_id) for message_id in in_reply_to
+        )
+
+    if any(message_id in sl_message_ids for message_id in references):
+        LOG.d("replace original message id by SL one in references header")
         del msg[headers.REFERENCES]
-        msg[headers.REFERENCES] = " ".join(new_message_ids)
+        msg[headers.REFERENCES] = " ".join(
+            sl_message_ids.get(message_id, message_id) for message_id in references
+        )
 
 
 @sentry_sdk.trace
