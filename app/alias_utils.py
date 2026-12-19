@@ -118,12 +118,7 @@ def check_if_alias_can_be_auto_created_for_custom_domain(
         LOG.i("Disabled user %s can't create new alias via custom domain", user)
         return None
 
-    if not user.can_create_new_alias():
-        LOG.d(f"{user} can't create new custom-domain alias {address}")
-        if notify_user:
-            send_cannot_create_domain_alias(custom_domain.user, address, alias_domain)
-        return None
-
+    matched_rule = None
     if not custom_domain.catch_all:
         if len(custom_domain.auto_create_rules) == 0:
             LOG.i(
@@ -140,13 +135,22 @@ def check_if_alias_can_be_auto_created_for_custom_domain(
                     rule.regex,
                     custom_domain,
                 )
-                return custom_domain, rule
+                matched_rule = rule
+                break
         else:  # no rule passes
             LOG.d(f"No rule matches auto-create {address} for domain {custom_domain}")
             return None
-    LOG.d(f"User {custom_domain.user} will create alias {address} via catchall")
 
-    return custom_domain, None
+    if not user.can_create_new_alias():
+        LOG.d(f"{user} can't create new custom-domain alias {address}")
+        if notify_user:
+            send_cannot_create_domain_alias(custom_domain.user, address, alias_domain)
+        return None
+
+    if matched_rule is None:
+        LOG.d(f"User {user} will create alias {address} via catchall")
+
+    return custom_domain, matched_rule
 
 
 def check_if_alias_can_be_auto_created_for_a_directory(
