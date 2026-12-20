@@ -401,7 +401,14 @@ def execute():
         taken_before_time = arrow.now().shift(minutes=-config.JOB_TAKEN_RETRY_WAIT_MINS)
 
         jobs_done = 0
-        for job in get_jobs_to_run(taken_before_time):
+        jobs = get_jobs_to_run(taken_before_time)
+
+        if not jobs:
+            # Commit the read-only polling transaction to release the DB
+            # connection before sleeping without triggering a rollback.
+            Session.commit()
+
+        for job in jobs:
             if not take_job(job, taken_before_time):
                 continue
             LOG.d("Take job %s", job)
@@ -435,9 +442,6 @@ def execute():
             Session.commit()
 
         if jobs_done == 0:
-            # End the transaction implicitly opened by the polling query so the
-            # DB connection is not held "idle in transaction" while sleeping
-            Session.close()
             time.sleep(10)
 
 
