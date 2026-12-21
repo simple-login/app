@@ -8,8 +8,10 @@ from app.dns_utils import get_mx_domains, DNSLookupError
 from app.email_utils import send_email_with_rate_control, render
 from app.log import LOG
 from app.models import CustomDomain, Alias
+from app.user_audit_log_utils import emit_user_audit_log, UserAuditLogAction
 
 UNVERIFIED_DOMAIN_EXPIRY_DAYS = 5
+AUDIT_LOG_SOURCE = "periodic custom domain DNS check task"
 
 
 def check_all_custom_domains():
@@ -30,7 +32,16 @@ def check_all_custom_domains():
             )
         else:
             LOG.i(f"Deleting unverified old custom domain {custom_domain}")
-            CustomDomain.delete(custom_domain.id)
+            user = custom_domain.user
+            domain_id = custom_domain.id
+            domain_name = custom_domain.domain
+            CustomDomain.delete(domain_id)
+            emit_user_audit_log(
+                user=user,
+                action=UserAuditLogAction.DeleteCustomDomain,
+                message=f"Custom domain {domain_id} ({domain_name}) deleted by the {AUDIT_LOG_SOURCE}: "
+                f"not verified within {UNVERIFIED_DOMAIN_EXPIRY_DAYS} days of creation",
+            )
     # Commit the deletions now: the loop below calls Session.close() which would
     # otherwise roll them back unless a domain check happened to commit first.
     Session.commit()
@@ -114,6 +125,13 @@ def check_single_custom_domain(custom_domain: CustomDomain):
                 "De-verifying domain %s after %d failed MX checks",
                 custom_domain,
                 custom_domain.nb_failed_checks,
+            )
+            emit_user_audit_log(
+                user=user,
+                action=UserAuditLogAction.UpdateCustomDomain,
+                message=f"Custom domain {custom_domain.id} ({custom_domain.domain}) deactivated by the {AUDIT_LOG_SOURCE}: "
+                f"MX records not correctly set up after {custom_domain.nb_failed_checks} failed checks. "
+                f"Got {mx_domains}, expected {expected_custom_domains}",
             )
             # reset domain
             custom_domain.verified = False

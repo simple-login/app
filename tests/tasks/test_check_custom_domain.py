@@ -3,7 +3,8 @@ from unittest.mock import patch
 
 from app.db import Session
 from app.dns_utils import DNSLookupError
-from app.models import CustomDomain
+from app.models import CustomDomain, UserAuditLog
+from app.user_audit_log_utils import UserAuditLogAction
 from tasks.check_custom_domains import (
     check_all_custom_domains,
     check_single_custom_domain,
@@ -56,6 +57,14 @@ def test_check_single_custom_domain_deactivates_after_threshold(flask_client):
     assert custom_domain.dmarc_verified is False
     assert custom_domain.spf_verified is False
     assert custom_domain.nb_failed_checks == 0
+
+    audit_logs = UserAuditLog.filter_by(
+        user_id=user.id, action=UserAuditLogAction.UpdateCustomDomain.value
+    ).all()
+    assert len(audit_logs) == 1
+    assert custom_domain.domain in audit_logs[0].message
+    assert "periodic custom domain DNS check task" in audit_logs[0].message
+    assert "deactivated" in audit_logs[0].message
 
 
 def test_check_single_custom_domain_resets_on_success(flask_client):
@@ -118,6 +127,13 @@ def test_check_custom_domain_deletes_unverified_domains_after_five_days(flask_cl
     assert CustomDomain.get(stale) is None
     assert CustomDomain.get(recent) is not None
 
+    audit_logs = UserAuditLog.filter_by(
+        user_id=user.id, action=UserAuditLogAction.DeleteCustomDomain.value
+    ).all()
+    assert len(audit_logs) == 1
+    assert f"Custom domain {stale} " in audit_logs[0].message
+    assert "periodic custom domain DNS check task" in audit_logs[0].message
+
 
 def test_check_single_custom_domain_ignores_dns_lookup_errors(flask_client):
     user = create_new_user()
@@ -138,6 +154,12 @@ def test_check_single_custom_domain_ignores_dns_lookup_errors(flask_client):
     ), patch("tasks.check_custom_domains.send_email_with_rate_control") as send_mock:
         check_single_custom_domain(custom_domain)
     send_mock.assert_not_called()
+    assert (
+        UserAuditLog.filter_by(
+            user_id=user.id, action=UserAuditLogAction.UpdateCustomDomain.value
+        ).count()
+        == 0
+    )
     assert custom_domain.verified is True
     assert custom_domain.spf_verified is True
     assert custom_domain.nb_failed_checks == 4
