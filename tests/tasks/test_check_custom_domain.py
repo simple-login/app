@@ -109,6 +109,8 @@ def test_check_custom_domain_deletes_old_domains(flask_client):
 
 def test_check_custom_domain_deletes_unverified_domains_after_five_days(flask_client):
     user = create_new_user()
+    # check_all_custom_domains() closes the Session, detaching `user`
+    user_id = user.id
     now = arrow.utcnow()
     stale = CustomDomain.create(
         user_id=user.id,
@@ -128,7 +130,7 @@ def test_check_custom_domain_deletes_unverified_domains_after_five_days(flask_cl
     assert CustomDomain.get(recent) is not None
 
     audit_logs = UserAuditLog.filter_by(
-        user_id=user.id, action=UserAuditLogAction.DeleteCustomDomain.value
+        user_id=user_id, action=UserAuditLogAction.DeleteCustomDomain.value
     ).all()
     assert len(audit_logs) == 1
     assert f"Custom domain {stale} " in audit_logs[0].message
