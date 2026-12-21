@@ -21,6 +21,7 @@ from app.models import (
     PlanEnum,
     PADDLE_SUBSCRIPTION_GRACE_DAYS,
     SyncEvent,
+    User,
 )
 from tests.utils import login, create_new_user, random_token
 
@@ -455,3 +456,13 @@ def test_sync_event_claim_dead_letter_skips_locked_rows():
         trans.rollback()
     finally:
         conn.close()
+
+
+def test_user_can_store_default_length_otp_secret(flask_client):
+    user = create_new_user()
+    otp_secret = "A" * 32
+
+    user.otp_secret = otp_secret
+    Session.commit()
+
+    assert User.get_by(id=user.id).otp_secret == otp_secret
