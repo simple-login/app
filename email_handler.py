@@ -590,7 +590,9 @@ def handle_forward(envelope, msg: Message, rcpt_to: str) -> List[Tuple[bool, str
     sender_variants = set(get_equivalent_domains(mail_from)) if mail_from else set()
     for addr in alias.authorized_addresses():
         # email sent from a mailbox to its alias, or from an equivalent address
-        if addr == mail_from or sender_variants & set(get_equivalent_domains(addr)):
+        if addr == mail_from or not sender_variants.isdisjoint(
+            get_equivalent_domains(addr)
+        ):
             LOG.i("cycle email sent from %s (matched %s) to %s", mail_from, addr, alias)
             handle_email_sent_to_ourself(alias, addr, msg, user)
             return [(True, status.E209)]
