@@ -62,6 +62,7 @@ from app.alias_utils import (
     get_alias_recipient_name,
 )
 from app.db import Session
+from app.mailbox_email_match import get_equivalent_domains
 from app.email import status, headers
 from app.email.checks import check_recipient_limit
 from app.email.rate_limit import rate_limited
@@ -586,10 +587,11 @@ def handle_forward(envelope, msg: Message, rcpt_to: str) -> List[Tuple[bool, str
 
     # check if email is sent from alias's owning mailbox(es)
     mail_from = envelope.mail_from
+    sender_variants = set(get_equivalent_domains(mail_from)) if mail_from else set()
     for addr in alias.authorized_addresses():
-        # email sent from a mailbox to its alias
-        if addr == mail_from:
-            LOG.i("cycle email sent from %s to %s", addr, alias)
+        # email sent from a mailbox to its alias, or from an equivalent address
+        if addr == mail_from or sender_variants & set(get_equivalent_domains(addr)):
+            LOG.i("cycle email sent from %s (matched %s) to %s", mail_from, addr, alias)
             handle_email_sent_to_ourself(alias, addr, msg, user)
             return [(True, status.E209)]
 

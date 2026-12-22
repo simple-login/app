@@ -30,6 +30,7 @@ from app.models import (
     Contact,
     SentAlert,
     MessageIDMatching,
+    AuthorizedAddress,
 )
 from app.utils import random_string, canonicalize_email
 from email_handler import (
@@ -918,3 +919,70 @@ def test_forward_unexpected_send_error_drops_email_log(flask_client, monkeypatch
 
     Session.rollback()
     assert EmailLog.filter_by(alias_id=alias_id).count() == 0
+
+
+@pytest.mark.parametrize(
+    "mailbox_email, sender, authorized, loop",
+    [
+        ("{r}test@proton.me", "{r}test@proton.me", None, True),
+        ("{r}test@proton.me", "{r}.test@proton.me", None, True),
+        ("{r}.test@proton.me", "{r}test@proton.me", None, True),
+        ("{r}test@proton.me", "{r}test+tag@proton.me", None, True),
+        ("{r}test@gmail.com", "{r}test@googlemail.com", None, True),
+        ("other{r}@example.com", "{r}.test@proton.me", "{r}test@proton.me", True),
+        ("{r}test@proton.me", "{r}test@pm.me", None, False),
+        ("{r}test@proton.me", "unrelated{r}@example.com", None, False),
+        ("{r}b@example.com", "{r0}.{r1}b@example.com", None, False),
+        ("{r}test@proton.me", "", None, False),
+    ],
+)
+@mail_sender.store_emails_test_decorator
+def test_handle_forward_loop_detection_uses_equivalent_addresses(
+    flask_client, mailbox_email, sender, authorized, loop
+):
+    r = random_string(8).lower()
+    fmt = lambda v: v.format(r=r, r0=r[0], r1=r[1:]) if v else v  # noqa: E731
+    user = create_new_user()
+    alias = Alias.create_new_random(user)
+    mailbox = user.default_mailbox
+    mailbox.email = fmt(mailbox_email)
+    mailbox.verified = True
+    if authorized:
+        AuthorizedAddress.create(
+            user_id=user.id, mailbox_id=mailbox.id, email=fmt(authorized)
+        )
+    Session.commit()
+    envelope = Envelope()
+    envelope.mail_from = fmt(sender)
+    envelope.rcpt_tos = [alias.email]
+    msg = EmailMessage()
+    msg[headers.FROM] = "someone@example.org"
+    msg[headers.TO] = alias.email
+    msg[headers.SUBJECT] = subject = random_string()
+
+    result = email_handler.handle_forward(envelope, msg, alias.email)
+
+    forwarded = [
+        m for m in mail_sender.get_stored_emails() if m.msg[headers.SUBJECT] == subject
+    ]
+    if loop:
+        assert result == [(True, status.E209)]
+        assert forwarded == []
+    else:
+        assert result != [(True, status.E209)]
+        assert len(forwarded) == 1
+
+
+@mail_sender.store_emails_test_decorator
+def test_handle_forward_matching_from_header_does_not_trigger_loop(flask_client):
+    user = create_new_user()
+    alias = Alias.create_new_random(user)
+    envelope = Envelope()
+    envelope.mail_from = random_email()
+    envelope.rcpt_tos = [alias.email]
+    msg = EmailMessage()
+    msg[headers.FROM] = user.default_mailbox.email
+    msg[headers.TO] = alias.email
+    msg[headers.SUBJECT] = random_string()
+    result = email_handler.handle_forward(envelope, msg, alias.email)
+    assert result != [(True, status.E209)]
