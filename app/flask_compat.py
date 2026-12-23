@@ -1,6 +1,7 @@
 """Keep behaviours the app (and its API clients) relied on under Flask 1.x."""
 
 from typing import Any, Optional
+from urllib.parse import urlsplit
 
 import flask
 from flask.json.provider import DefaultJSONProvider
@@ -39,6 +40,15 @@ class SLResponse(flask.Response):
     ones, as before, for API and OAuth clients that may rely on it."""
 
     autocorrect_location_header = True
+
+    def get_wsgi_headers(self, environ):
+        headers = super().get_wsgi_headers(environ)
+        location = self.headers.get("Location")
+        # Werkzeug >= 2.3 rewrites "scheme:///path" to "scheme:/path" (no host),
+        # which mobile apps can't match as a deep link: keep app scheme URLs as is.
+        if location and urlsplit(location).scheme not in ("", "http", "https"):
+            headers["Location"] = location
+        return headers
 
 
 def apply_flask_compat(app: flask.Flask):
