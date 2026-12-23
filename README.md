@@ -80,6 +80,10 @@ openssl rsa -in dkim.key -pubout -out dkim.pub.key
 
 You will need the files `dkim.key` and `dkim.pub.key` for the next steps.
 
+Alternatively, `python scripts/generate_keys.py` creates the DKIM key pair, the OpenID key pair and the GnuPG directory at the paths
+set in `DKIM_PRIVATE_KEY_PATH`, `OPENID_PRIVATE_KEY_PATH`/`OPENID_PUBLIC_KEY_PATH` and `GNUPGHOME`, and prints the DKIM DNS record.
+It never overwrites existing files, so it can run before every start, e.g. as a one-shot container in an automated setup.
+
 For email gurus, we have chosen 1024 key length instead of 2048 for DNS simplicity as some registrars don't play well with long TXT record.
 
 ### DNS
