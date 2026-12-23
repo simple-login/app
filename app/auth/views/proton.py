@@ -135,7 +135,7 @@ def proton_login():
 
 @auth_bp.route("/proton/callback")
 def proton_callback():
-    if SESSION_STATE_KEY not in session or SESSION_STATE_KEY not in session:
+    if SESSION_STATE_KEY not in session or SESSION_ACTION_KEY not in session:
         flash("Invalid state, please retry", "error")
         return redirect(url_for("auth.login"))
     if PROTON_CLIENT_ID is None or PROTON_CLIENT_SECRET is None:
