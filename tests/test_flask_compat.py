@@ -22,6 +22,10 @@ def compat_app():
     def do_redirect():
         return flask.redirect("/target")
 
+    @app.route("/app-redirect")
+    def app_redirect():
+        return flask.redirect("auth.simplelogin:///login?apikey=abc")
+
     @app.route("/browser")
     def browser():
         ua = flask.request.user_agent
@@ -51,6 +55,11 @@ def test_jsonify_serializes_bytes_as_str(compat_app):
 def test_location_header_is_absolute(compat_app):
     r = compat_app.test_client().get("/redirect", base_url="https://sl.lan")
     assert r.headers["Location"] == "https://sl.lan/target"
+
+
+def test_app_scheme_location_header_keeps_empty_host(compat_app):
+    r = compat_app.test_client().get("/app-redirect", base_url="https://sl.lan")
+    assert r.headers["Location"] == "auth.simplelogin:///login?apikey=abc"
 
 
 def test_user_agent_is_parsed(compat_app):
