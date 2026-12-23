@@ -62,6 +62,20 @@ def test_app_scheme_location_header_keeps_empty_host(compat_app):
     assert r.headers["Location"] == "auth.simplelogin:///login?apikey=abc"
 
 
+@pytest.mark.parametrize(
+    "location",
+    ["other:///login", "auth.simplelogin://host/login path"],
+)
+def test_other_locations_keep_werkzeug_normalization(compat_app, location):
+    with compat_app.test_request_context() as ctx:
+        response = flask.redirect(location)
+        headers = response.get_wsgi_headers(ctx.request.environ)
+        expected = flask.Response(headers={"Location": location}).get_wsgi_headers(
+            ctx.request.environ
+        )
+        assert headers["Location"] == expected["Location"]
+
+
 def test_user_agent_is_parsed(compat_app):
     r = compat_app.test_client().get(
         "/browser",
