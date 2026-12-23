@@ -20,6 +20,7 @@ from app.email import headers, status
 from app.email_utils import generate_verp_email, get_noreply_email
 from app.mail_sender import mail_sender
 from app.message_utils import message_to_bytes
+from app.sender_blacklist import clear_sender_blacklist_cache
 from app.models import (
     Alias,
     CustomDomain,
@@ -56,6 +57,8 @@ def test_global_sender_blacklist_blocks(flask_client):
 
     # Block all senders from spam.test
     ForbiddenEnvelopeSender.create(pattern=r"@spam\.test$", enabled=True, commit=True)
+    # Patterns are cached for 5 minutes; earlier tests may have cached none.
+    clear_sender_blacklist_cache()
 
     msg = EmailMessage()
     msg[headers.FROM] = "Bad Guy <bad@spam.test>"
@@ -97,6 +100,8 @@ def test_global_sender_blacklist_not_applied_when_contact_exists(flask_client):
 
     # Now enable a global blacklist that would match this sender.
     ForbiddenEnvelopeSender.create(pattern=r"@spam\.test$", enabled=True, commit=True)
+    # Patterns are cached for 5 minutes; earlier tests may have cached none.
+    clear_sender_blacklist_cache()
 
     msg = EmailMessage()
     msg[headers.FROM] = "Bad Guy <bad@spam.test>"

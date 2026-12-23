@@ -45,6 +45,12 @@ def _get_enabled_user_patterns(user_id: int) -> list[str]:
     ]
 
 
+def clear_sender_blacklist_cache() -> None:
+    """Drop cached patterns so changes take effect immediately (used by tests)."""
+    _GLOBAL_PATTERNS_CACHE.clear()
+    _USER_PATTERNS_CACHE.clear()
+
+
 def is_sender_blocked_for_user(user_id: int | None, candidates: list[str]) -> bool:
     """Return True if any candidate sender string matches:
 
