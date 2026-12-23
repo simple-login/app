@@ -44,7 +44,7 @@ from email.mime.multipart import MIMEMultipart
 from email.utils import make_msgid, formatdate, getaddresses
 from io import BytesIO
 from smtplib import SMTPRecipientsRefused, SMTPServerDisconnected
-from typing import List, Tuple, Optional, Set
+from typing import Callable, Dict, List, Tuple, Optional, Set
 
 import sentry_sdk
 from aiosmtpd.controller import Controller
@@ -62,6 +62,7 @@ from app.alias_utils import (
     get_alias_recipient_name,
 )
 from app.db import Session
+from app.mailbox_email_match import get_equivalent_domains
 from app.email import status, headers
 from app.email.checks import check_recipient_limit
 from app.email.rate_limit import rate_limited
@@ -70,7 +71,6 @@ from app.email_probe import (
     HEALTH_OK,
     READY_FAIL,
     READY_OK,
-    ReadinessChecker,
     database_check,
 )
 from app.email_utils import (
@@ -108,6 +108,7 @@ from app.email_utils import (
     get_verp_info_from_email,
     is_expired_verp_address,
     generate_verp_email,
+    commit_transactional_verp_email,
     sl_formataddr,
 )
 from app.email_validation import is_valid_email, normalize_reply_email
@@ -586,10 +587,13 @@ def handle_forward(envelope, msg: Message, rcpt_to: str) -> List[Tuple[bool, str
 
     # check if email is sent from alias's owning mailbox(es)
     mail_from = envelope.mail_from
+    sender_variants = set(get_equivalent_domains(mail_from)) if mail_from else set()
     for addr in alias.authorized_addresses():
-        # email sent from a mailbox to its alias
-        if addr == mail_from:
-            LOG.i("cycle email sent from %s to %s", addr, alias)
+        # email sent from a mailbox to its alias, or from an equivalent address
+        if addr == mail_from or not sender_variants.isdisjoint(
+            get_equivalent_domains(addr)
+        ):
+            LOG.i("cycle email sent from %s (matched %s) to %s", mail_from, addr, alias)
             handle_email_sent_to_ourself(alias, addr, msg, user)
             return [(True, status.E209)]
 
@@ -924,7 +928,7 @@ def forward_email_to_mailbox(
         LOG.w("missing date header, create one")
         msg[headers.DATE] = formatdate()
 
-    replace_sl_message_id_by_original_message_id(msg)
+    replace_sl_message_id_by_original_message_id(msg, user)
 
     # change the from_header so the email comes from a reverse-alias
     # replace the email part in from: header
@@ -972,11 +976,21 @@ def forward_email_to_mailbox(
     )
 
     contact_domain = get_email_domain_part(contact.reply_email)
+    email_log_id = email_log.id
+    # use a different envelope sender for each forward (aka VERP)
+    envelope_from = generate_verp_email(
+        VerpType.bounce_forward, email_log_id, contact_domain
+    )
+    mailbox_email = mailbox.email
+    # Release the DB connection before talking to Postfix so it is not held
+    # "idle in transaction" during the SMTP round trip.
+    # ORM objects are expired by the commit: don't touch them until sl_sendmail
+    # returns, or the attribute reload would reopen a transaction.
+    Session.commit()
     try:
         sl_sendmail(
-            # use a different envelope sender for each forward (aka VERP)
-            generate_verp_email(VerpType.bounce_forward, email_log.id, contact_domain),
-            mailbox.email,
+            envelope_from,
+            mailbox_email,
             msg,
             envelope.mail_options,
             envelope.rcpt_options,
@@ -993,47 +1007,65 @@ def forward_email_to_mailbox(
         if should_ignore_bounce(envelope.mail_from):
             return True, status.E207
         else:
-            EmailLog.delete(email_log.id, commit=True)
+            EmailLog.delete(email_log_id, commit=True)
             # so Postfix can retry
             return False, status.E407
+    except Exception:
+        # handle_DATA answers 421 so Postfix retries: drop this attempt's
+        # EmailLog or the retry leaves a duplicate behind
+        EmailLog.delete(email_log_id, commit=True)
+        raise
     else:
         Session.commit()
         return True, status.E200
 
 
-def replace_sl_message_id_by_original_message_id(msg):
-    # Replace SL Message-ID by original one in In-Reply-To header
-    if msg[headers.IN_REPLY_TO]:
-        matching: MessageIDMatching = MessageIDMatching.get_by(
-            sl_message_id=str(msg[headers.IN_REPLY_TO])
+def _get_message_id_matchings_for_user(
+    sl_message_ids: List[str], user_id: int
+) -> Dict[str, str]:
+    """
+    Return {sl_message_id: original_message_id} for the matchings created by
+    an email log of this user, using a single query.
+    """
+    if not sl_message_ids:
+        return {}
+    rows = (
+        Session.query(
+            MessageIDMatching.sl_message_id, MessageIDMatching.original_message_id
         )
-        if matching:
-            LOG.d(
-                "replace SL message id by original one in in-reply-to header, %s -> %s",
-                msg[headers.IN_REPLY_TO],
-                matching.original_message_id,
-            )
-            del msg[headers.IN_REPLY_TO]
-            msg[headers.IN_REPLY_TO] = matching.original_message_id
+        .join(EmailLog, MessageIDMatching.email_log_id == EmailLog.id)
+        .filter(
+            MessageIDMatching.sl_message_id.in_(sl_message_ids),
+            EmailLog.user_id == user_id,
+        )
+        .all()
+    )
+    return {sl_id: original_id for sl_id, original_id in rows}
+
+
+def replace_sl_message_id_by_original_message_id(msg, user: User) -> None:
+    in_reply_to = (
+        str(msg[headers.IN_REPLY_TO]).strip() if msg[headers.IN_REPLY_TO] else None
+    )
+    references = str(msg[headers.REFERENCES]).split() if msg[headers.REFERENCES] else []
+
+    candidates = list(set(references + ([in_reply_to] if in_reply_to else [])))
+    originals = _get_message_id_matchings_for_user(candidates, user.id)
+
+    # Replace SL Message-ID by original one in In-Reply-To header
+    if in_reply_to in originals:
+        LOG.d("replace SL message id by original one in in-reply-to header")
+        del msg[headers.IN_REPLY_TO]
+        msg[headers.IN_REPLY_TO] = originals[in_reply_to]
 
     # Replace SL Message-ID by original Message-ID in References header
     if msg[headers.REFERENCES]:
-        message_ids = str(msg[headers.REFERENCES]).split()
-        new_message_ids = []
-        for message_id in message_ids:
-            matching = MessageIDMatching.get_by(sl_message_id=message_id)
-            if matching:
-                LOG.d(
-                    "replace SL message id by original one in references header, %s -> %s",
-                    message_id,
-                    matching.original_message_id,
-                )
-                new_message_ids.append(matching.original_message_id)
-            else:
-                new_message_ids.append(message_id)
-
+        if any(message_id in originals for message_id in references):
+            LOG.d("replace SL message id by original one in references header")
         del msg[headers.REFERENCES]
-        msg[headers.REFERENCES] = " ".join(new_message_ids)
+        msg[headers.REFERENCES] = " ".join(
+            originals.get(message_id, message_id) for message_id in references
+        )
 
 
 @sentry_sdk.trace
@@ -1243,7 +1275,7 @@ def handle_reply(
             )
 
             # replace reverse alias by real address for all contacts
-            for reply_email, website_email in contact_query.values(
+            for reply_email, website_email in contact_query.with_entities(
                 Contact.reply_email, Contact.website_email
             ):
                 msg = replace(msg, reply_email, website_email)
@@ -1330,10 +1362,18 @@ def handle_reply(
     if should_add_dkim_signature(alias_domain):
         add_dkim_signature(msg, alias_domain)
 
+    email_log_id = email_log.id
+    envelope_from = generate_verp_email(
+        VerpType.bounce_reply, email_log_id, alias_domain
+    )
+    contact_website_email = contact.website_email
+    # Release the DB connection before talking to Postfix so it is not held
+    # "idle in transaction" during the SMTP round trip
+    Session.commit()
     try:
         sl_sendmail(
-            generate_verp_email(VerpType.bounce_reply, email_log.id, alias_domain),
-            contact.website_email,
+            envelope_from,
+            contact_website_email,
             msg,
             envelope.mail_options,
             envelope.rcpt_options,
@@ -1353,7 +1393,7 @@ def handle_reply(
 
     except Exception:
         LOG.w("Cannot send email from %s to %s", alias, contact)
-        EmailLog.delete(email_log.id, commit=True)
+        EmailLog.delete(email_log_id, commit=True)
         if mailbox.can_send_or_receive():
             send_email(
                 mailbox.email,
@@ -1403,10 +1443,10 @@ Email sent on behalf of alias {alias.email} using mailbox {mailbox.email}""",
         add_dkim_signature(msg, alias_domain)
 
     # this notif is considered transactional email
-    transaction = TransactionalEmail.create(email=other_mb.email, commit=True)
+    other_mb_email = other_mb.email
     sl_sendmail(
-        generate_verp_email(VerpType.transactional, transaction.id, alias_domain),
-        other_mb.email,
+        commit_transactional_verp_email(other_mb_email, alias_domain),
+        other_mb_email,
         notif,
     )
 
@@ -2390,8 +2430,8 @@ def handle_out_of_office_forward_phase(email_log, envelope, msg, rcpt_tos):
 
 
 class MailHandler:
-    def __init__(self, readiness: Optional[ReadinessChecker] = None) -> None:
-        self._readiness = readiness or ReadinessChecker(database_check)
+    def __init__(self, readiness_check: Callable[[], None] = database_check) -> None:
+        self._readiness_check = readiness_check
         self._health_address = config.EMAIL_HANDLER_HEALTH_ADDRESS.lower()
         self._ready_address = config.EMAIL_HANDLER_READY_ADDRESS.lower()
 
@@ -2403,9 +2443,17 @@ class MailHandler:
         if probe == self._health_address:
             return HEALTH_OK
         if probe == self._ready_address:
-            return READY_OK if await self._readiness.is_ready() else READY_FAIL
+            return READY_OK if self._is_ready() else READY_FAIL
         envelope.rcpt_tos.append(address)
         return "250 OK"
+
+    def _is_ready(self) -> bool:
+        try:
+            self._readiness_check()
+        except Exception as e:
+            LOG.w("readiness check failed: %s", e)
+            return False
+        return True
 
     async def handle_DATA(self, server, session, envelope: Envelope):
         msg = email.message_from_bytes(envelope.original_content)

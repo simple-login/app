@@ -348,3 +348,35 @@ def test_alias_transfer_receive_rejects_mailbox_of_another_user(flask_client):
     assert r.status_code == 200
     assert "Something went wrong, please retry" in r.get_data(as_text=True)
     _assert_alias_not_transferred(alias, source_user, source_mailbox_ids)
+
+
+def test_alias_transfer_notifies_old_owner_after_commit(flask_client, monkeypatch):
+    source_user = _create_user_with_mailbox()
+    source_email = source_user.email
+    alias = Alias.create_new_random(source_user)
+    Session.commit()
+    alias_id = alias.id
+    target_user = _create_user_with_mailbox()
+    target_user_id = target_user.id
+
+    seen_by_send = []
+
+    def fake_send_email(to_email, *args, **kwargs):
+        # send_email commits the session: by then the transfer must be complete,
+        # with nothing half-done left pending
+        pending = bool(Session.new or Session.dirty or Session.deleted)
+        committed_alias = Alias.get(alias_id)
+        seen_by_send.append(
+            (
+                to_email,
+                pending,
+                committed_alias.user_id,
+                committed_alias.mailbox.user_id,
+            )
+        )
+
+    monkeypatch.setattr(app.alias_utils, "send_email", fake_send_email)
+
+    app.alias_utils.transfer_alias(alias, target_user, target_user.mailboxes())
+
+    assert seen_by_send == [(source_email, False, target_user_id, target_user_id)]

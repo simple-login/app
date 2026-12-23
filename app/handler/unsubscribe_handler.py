@@ -14,7 +14,7 @@ from app.email_utils import (
     render,
     get_email_domain_part,
     add_dkim_signature,
-    generate_verp_email,
+    commit_transactional_verp_email,
 )
 from app.handler.unsubscribe_encoder import (
     UnsubscribeData,
@@ -29,8 +29,6 @@ from app.models import (
     Contact,
     User,
     Mailbox,
-    TransactionalEmail,
-    VerpType,
 )
 from app.utils import sanitize_email
 
@@ -248,11 +246,8 @@ class UnsubscribeHandler:
         msg.set_payload("")
         add_dkim_signature(msg, email_domain)
 
-        transaction = TransactionalEmail.create(email=to_email, commit=True)
         sl_sendmail(
-            generate_verp_email(
-                VerpType.transactional, transaction.id, sender_domain=email_domain
-            ),
+            commit_transactional_verp_email(to_email, email_domain),
             to_email,
             msg,
             retries=3,

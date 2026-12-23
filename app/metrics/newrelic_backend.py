@@ -47,6 +47,14 @@ class NewRelicBackend:
         if agent is not None:
             agent.record_custom_metric(name, value)
 
+    def set_gauge(self, name: str, value: float) -> None:
+        """Forward the value to ``record_custom_metric``.
+
+        A New Relic custom metric is a time series sampled per harvest cycle, so
+        it already behaves like a last-value gauge.
+        """
+        self.record_metric(name, value)
+
     def record_event(self, event_type: str, attributes: Mapping[str, object]) -> None:
         """Forward the event to ``newrelic.agent.record_custom_event``."""
         agent = self._get_agent()

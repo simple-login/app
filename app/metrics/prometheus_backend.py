@@ -28,11 +28,10 @@ class MetricKind(str, Enum):
     """Prometheus instrument kind backing a metric name.
 
     ``COUNTER`` backs :meth:`PrometheusBackend.record_event`, ``HISTOGRAM``
-    backs :meth:`PrometheusBackend.record_metric`. ``GAUGE`` is reserved: no
-    call site needs a set-to-a-value semantic yet, and the facade has no way to
-    express "last value wins". It is kept so that :class:`MetricTypeConflictError`
-    can report a clash involving a gauge introduced later, instead of having to
-    widen the enum then.
+    backs :meth:`PrometheusBackend.record_metric` and ``GAUGE`` backs
+    :meth:`PrometheusBackend.set_gauge`, the "last value wins" semantic exposed
+    by :func:`app.metrics.set_gauge`. Using one name with two kinds raises
+    :class:`MetricTypeConflictError`.
     """
 
     COUNTER = "counter"
@@ -271,6 +270,10 @@ class PrometheusBackend:
             }
             if caller_label_names:
                 kwargs["labelnames"] = caller_label_names
+            if kind is MetricKind.GAUGE:
+                # Only matters in multiprocess mode: report the most recent
+                # value instead of summing the value of every worker.
+                kwargs["multiprocess_mode"] = "livemostrecent"
 
             builders: dict[MetricKind, Callable[..., MetricWrapperBase]] = {
                 MetricKind.COUNTER: client.Counter,
@@ -311,6 +314,17 @@ class PrometheusBackend:
         self._instrument_for(name, MetricKind.HISTOGRAM, ()).instrument.observe(
             float(value)
         )
+
+    def set_gauge(self, name: str, value: float) -> None:
+        """Set the gauge ``name`` to ``value``.
+
+        Silently drops the value when ``prometheus_client`` is unavailable (the
+        import failure is logged once by :meth:`_get_client`).
+        """
+        if self._get_client() is None:
+            return
+
+        self._instrument_for(name, MetricKind.GAUGE, ()).instrument.set(float(value))
 
     def record_event(self, event_type: str, attributes: Mapping[str, object]) -> None:
         """Count the event, labelled with its attributes.

@@ -9,6 +9,8 @@ from urllib.parse import urlparse
 
 from dotenv import load_dotenv
 
+from app import pg_dialect
+
 ROOT_DIR = os.path.abspath(os.path.dirname(os.path.dirname(__file__)))
 
 
@@ -74,6 +76,26 @@ def get_env_csv(env_var: str, default: Optional[str]) -> list[str]:
     return [field.strip() for field in value.split(",") if field.strip()]
 
 
+_TRUE_VALUES = frozenset({"1", "true", "yes", "on"})
+_FALSE_VALUES = frozenset({"0", "false", "no", "off"})
+
+
+def get_env_bool(env_var: str, default: bool) -> bool:
+    """
+    Get an env variable as a boolean.
+    Accepts 1/true/yes/on and 0/false/no/off (case-insensitive).
+    Unset or empty returns default; anything else raises so typos fail loudly.
+    """
+    value = os.getenv(env_var, "").strip().lower()
+    if not value:
+        return default
+    if value in _TRUE_VALUES:
+        return True
+    if value in _FALSE_VALUES:
+        return False
+    raise ValueError(f"Invalid boolean for env var {env_var}: {value!r}")
+
+
 config_file = os.environ.get("CONFIG")
 if config_file:
     config_file = get_abs_path(config_file)
@@ -83,6 +105,11 @@ else:
     load_dotenv()
 
 COLOR_LOG = "COLOR_LOG" in os.environ
+
+# Log output format: "text" (default) or "json" (one JSON object per line)
+LOG_FORMAT = os.environ.get("LOG_FORMAT", "text").strip().lower()
+if LOG_FORMAT not in ("text", "json"):
+    raise ValueError(f"Invalid LOG_FORMAT {LOG_FORMAT}, must be 'text' or 'json'")
 
 # Allow user to have 1 year of premium: set the expiration_date to 1 year more
 PROMO_CODE = "SIMPLEISBETTER"
@@ -160,6 +187,8 @@ if POSTFIX_SUBMISSION_TLS:
 else:
     default_postfix_port = 25
 POSTFIX_PORT = int(os.environ.get("POSTFIX_PORT", default_postfix_port))
+# Port used for the POSTFIX_BACKUP_SERVERS. Defaults to POSTFIX_PORT if not set
+POSTFIX_BACKUP_PORT = int(os.environ.get("POSTFIX_BACKUP_PORT", POSTFIX_PORT))
 POSTFIX_TIMEOUT = int(os.environ.get("POSTFIX_TIMEOUT", 3))
 POSTFIX_CONNECT_TIMEOUT = float(os.environ.get("POSTFIX_CONNECT_TIMEOUT", 1))
 
@@ -213,8 +242,16 @@ if "DKIM_PRIVATE_KEY_PATH" in os.environ:
     with open(DKIM_PRIVATE_KEY_PATH) as f:
         DKIM_PRIVATE_KEY = f.read()
 
+
 # Database
-DB_URI = os.environ["DB_URI"]
+# Any PostgreSQL URI is accepted, e.g. the historical
+# postgresql://user:password@host:port/dbname, or with a driver such as
+# postgresql+psycopg2://...: see app/pg_dialect.py
+
+# libpq-style URI, usable directly by psycopg.connect()
+RAW_DB_URI = pg_dialect.libpq_uri(os.environ["DB_URI"])
+# SQLAlchemy URI, using the psycopg (v3) driver through our dialect
+DB_URI = pg_dialect.sqlalchemy_uri(os.environ["DB_URI"])
 DB_CONN_NAME = os.environ.get("DB_CONN_NAME", "webapp")
 
 # Flask secret
@@ -470,6 +507,8 @@ EMAIL_HANDLER_READY_ADDRESS = os.environ.get(
     "EMAIL_HANDLER_READY_ADDRESS", "ready@probe.invalid"
 )
 
+READINESS_TOKEN = os.environ.get("READINESS_TOKEN") or None
+
 # emails that have empty From address is sent from this special reverse-alias
 NOREPLY = os.environ.get("NOREPLY", f'"SimpleLogin (noreply)" <noreply@{EMAIL_DOMAIN}>')
 PARTNER_NOREPLY = os.environ.get("PARTNER_NOREPLY", NOREPLY)
@@ -483,6 +522,9 @@ NOREPLIES = sl_getenv("NOREPLIES", list) or list({NOREPLY_EMAIL, PARTNER_NOREPLY
 
 
 ALIAS_LIMIT = os.environ.get("ALIAS_LIMIT") or "100/day;50/hour;5/minute"
+
+# Shared per-user budget for contact creation through the API and the dashboard
+CONTACT_CREATION_LIMIT = os.environ.get("CONTACT_CREATION_LIMIT") or "100/6 hours"
 
 ENABLE_SPAM_ASSASSIN = "ENABLE_SPAM_ASSASSIN" in os.environ
 
@@ -635,6 +677,9 @@ JOB_TAKEN_RETRY_WAIT_MINS = 30
 
 # MEM_STORE
 MEM_STORE_URI = os.environ.get("MEM_STORE_URI", None)
+# Seconds to wait on a Redis connect or reply before failing. A request makes several
+# Redis calls in sequence, so this must stay well below the gunicorn worker timeout.
+MEM_STORE_SOCKET_TIMEOUT = float(os.environ.get("MEM_STORE_SOCKET_TIMEOUT", "5"))
 
 # Recovery codes hash salt
 RECOVERY_CODE_HMAC_SECRET = os.environ.get("RECOVERY_CODE_HMAC_SECRET") or (
@@ -676,6 +721,15 @@ UPCLOUD_USERNAME = os.environ.get("UPCLOUD_USERNAME", None)
 UPCLOUD_PASSWORD = os.environ.get("UPCLOUD_PASSWORD", None)
 UPCLOUD_DB_ID = os.environ.get("UPCLOUD_DB_ID", None)
 
+# Monitoring config
+MONITOR_POSTFIX = get_env_bool("MONITOR_POSTFIX", True)
+MONITOR_DB_CONNECTIONS = get_env_bool("MONITOR_DB_CONNECTIONS", True)
+MONITOR_SYNC_EVENTS = get_env_bool("MONITOR_SYNC_EVENTS", True)
+MONITOR_JOBS = get_env_bool("MONITOR_JOBS", True)
+MONITOR_PGP_SIGNER_KEY = get_env_bool("MONITOR_PGP_SIGNER_KEY", True)
+# Exports Upcloud managed-DB metrics
+MONITOR_UPCLOUD_DB = get_env_bool("MONITOR_UPCLOUD_DB", False)
+
 STORE_TRANSACTIONAL_EMAILS = "STORE_TRANSACTIONAL_EMAILS" in os.environ
 
 MAINTENANCE_MODE = "MAINTENANCE_MODE" in os.environ
@@ -691,6 +745,8 @@ METRICS_SERVER_PORT: Optional[int] = (
 METRICS_SERVER_HOST = os.environ.get("METRICS_SERVER_HOST", "0.0.0.0")
 
 EVENT_WEBHOOK = os.environ.get("EVENT_WEBHOOK", None)
+# If set, sent as "authorization: Bearer <token>" on every event webhook request
+EVENT_WEBHOOK_TOKEN = os.environ.get("EVENT_WEBHOOK_TOKEN", None)
 
 # We want it disabled by default, so only skip if defined
 EVENT_WEBHOOK_SKIP_VERIFY_SSL = "EVENT_WEBHOOK_SKIP_VERIFY_SSL" in os.environ
@@ -715,7 +771,9 @@ EVENT_WEBHOOK_ENABLED_USER_IDS: Optional[List[int]] = read_webhook_enabled_user_
 
 # Allow to define a different DB_URI for the event listener, in case we want to skip the connection pool
 # It defaults to the regular DB_URI in case it's needed
-EVENT_LISTENER_DB_URI = os.environ.get("EVENT_LISTENER_DB_URI", DB_URI)
+EVENT_LISTENER_DB_URI = pg_dialect.libpq_uri(
+    os.environ.get("EVENT_LISTENER_DB_URI", RAW_DB_URI)
+)
 
 MAX_BOUNCES_1D = int(os.environ.get("MAX_BOUNCES_1D", 12))
 MAX_BOUNCES_1W = int(os.environ.get("MAX_BOUNCES_1W", 10))

@@ -118,12 +118,7 @@ def check_if_alias_can_be_auto_created_for_custom_domain(
         LOG.i("Disabled user %s can't create new alias via custom domain", user)
         return None
 
-    if not user.can_create_new_alias():
-        LOG.d(f"{user} can't create new custom-domain alias {address}")
-        if notify_user:
-            send_cannot_create_domain_alias(custom_domain.user, address, alias_domain)
-        return None
-
+    matched_rule = None
     if not custom_domain.catch_all:
         if len(custom_domain.auto_create_rules) == 0:
             LOG.i(
@@ -140,13 +135,22 @@ def check_if_alias_can_be_auto_created_for_custom_domain(
                     rule.regex,
                     custom_domain,
                 )
-                return custom_domain, rule
+                matched_rule = rule
+                break
         else:  # no rule passes
             LOG.d(f"No rule matches auto-create {address} for domain {custom_domain}")
             return None
-    LOG.d(f"User {custom_domain.user} will create alias {address} via catchall")
 
-    return custom_domain, None
+    if not user.can_create_new_alias():
+        LOG.d(f"{user} can't create new custom-domain alias {address}")
+        if notify_user:
+            send_cannot_create_domain_alias(custom_domain.user, address, alias_domain)
+        return None
+
+    if matched_rule is None:
+        LOG.d(f"User {user} will create alias {address} via catchall")
+
+    return custom_domain, matched_rule
 
 
 def check_if_alias_can_be_auto_created_for_a_directory(
@@ -501,23 +505,7 @@ def transfer_alias(alias: Alias, new_user: User, new_mailboxes: [Mailbox]):
     if not alias.original_owner_id:
         alias.original_owner_id = alias.user_id
 
-    # inform previous owner
     old_user = alias.user
-    if alias.user.can_send_or_receive():
-        send_email(
-            old_user.email,
-            f"Alias {alias.email} has been received",
-            render(
-                "transactional/alias-transferred.txt",
-                user=old_user,
-                alias=alias,
-            ),
-            render(
-                "transactional/alias-transferred.html",
-                user=old_user,
-                alias=alias,
-            ),
-        )
 
     # now the alias belongs to the new user
     alias.user_id = new_user.id
@@ -559,12 +547,30 @@ def transfer_alias(alias: Alias, new_user: User, new_mailboxes: [Mailbox]):
                 email=alias.email,
                 note=alias.note,
                 enabled=alias.enabled,
-                created_at=int(alias.created_at.timestamp),
+                created_at=int(alias.created_at.int_timestamp),
             )
         ),
     )
 
     Session.commit()
+
+    # inform previous owner only once the transfer is committed: send_email
+    # commits the session, which would persist a half-done transfer
+    if old_user.can_send_or_receive():
+        send_email(
+            old_user.email,
+            f"Alias {alias.email} has been received",
+            render(
+                "transactional/alias-transferred.txt",
+                user=old_user,
+                alias=alias,
+            ),
+            render(
+                "transactional/alias-transferred.html",
+                user=old_user,
+                alias=alias,
+            ),
+        )
 
 
 def change_alias_status(
@@ -577,7 +583,7 @@ def change_alias_status(
         id=alias.id,
         email=alias.email,
         enabled=enabled,
-        created_at=int(alias.created_at.timestamp),
+        created_at=int(alias.created_at.int_timestamp),
     )
     EventDispatcher.send_event(alias.user, EventContent(alias_status_change=event))
     audit_log_message = f"Set alias status to {enabled}"

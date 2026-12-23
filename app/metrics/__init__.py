@@ -6,6 +6,7 @@ metrics vendor SDK directly::
     from app import metrics
 
     metrics.record_metric("Custom/postfix_incoming_queue", 12)
+    metrics.set_gauge("Custom/pgp_sender_key_seconds_until_expiry", 86400.0)
     metrics.record_event("AliasCreated", {"automatic": "manual"})
     metrics.set_attribute("alias_id", alias.id)
 
@@ -47,6 +48,7 @@ from app.log import LOG
 from app.metrics.base import (
     _P,
     _R,
+    GaugeRecorder,
     MetricsBackend,
     Tracer,
 )
@@ -178,6 +180,21 @@ def record_metric(name: str, value: float) -> None:
     >>> record_metric("Custom/smtp_connection_time", 0.34)
     """
     get_backend().record_metric(name, value)
+
+
+def set_gauge(name: str, value: float) -> None:
+    """Set the gauge ``name`` to ``value`` (last value wins).
+
+    Backends lacking the :class:`GaugeRecorder` capability receive the value
+    through ``record_metric`` instead.
+
+    >>> set_gauge("Custom/pgp_sender_key_seconds_until_expiry", 86400.0)
+    """
+    backend = get_backend()
+    if isinstance(backend, GaugeRecorder):
+        backend.set_gauge(name, value)
+    else:
+        backend.record_metric(name, value)
 
 
 def record_event(event_type: str, attributes: Mapping[str, object]) -> None:

@@ -269,3 +269,15 @@ def test_update_contact_with_linebreak_in_name():
     assert contact_result.error is None
     assert "\n" not in contact_result.contact.name
     assert "\r" not in contact_result.contact.name
+
+
+def test_create_contact_not_rate_limited_outside_http():
+    # The email handler calls create_contact directly and must never be limited
+    config.DISABLE_RATE_LIMIT = False
+    user = create_new_user()
+    alias = Alias.create_new_random(user)
+    Session.commit()
+    for _ in range(101):
+        result = create_contact(random_email(), alias, automatic_created=True)
+        assert result.error is None
+        assert result.created

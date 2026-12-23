@@ -10,6 +10,7 @@ from unittest import mock
 import arrow
 import pytest
 from aiosmtpd.controller import Controller
+from sqlalchemy import text
 from sqlalchemy.orm import sessionmaker
 
 from app import config, s3
@@ -45,7 +46,10 @@ def clean_unsent_emails():
         if s3.exists(job.payload["s3_key"]):
             s3.delete(job.payload["s3_key"])
     with engine.begin() as conn:
-        conn.execute("DELETE FROM job WHERE name = %s", JobType.SEND_UNSENT_EMAIL.value)
+        conn.execute(
+            text("DELETE FROM job WHERE name = :name"),
+            {"name": JobType.SEND_UNSENT_EMAIL.value},
+        )
 
 
 def create_dummy_send_request() -> SendRequest:
@@ -249,6 +253,46 @@ def test_mail_sender_try_several_servers():
     mail_sender._randomize_smtp_hosts = False
     try:
         assert mail_sender.send(send_request, 0)
+    finally:
+        config.POSTFIX_SERVERS = original_postfix_server
+        config.NOT_SEND_EMAIL = True
+
+
+@pytest.mark.parametrize(
+    "error",
+    [ConnectionResetError(), BrokenPipeError(), socket.gaierror(), OSError()],
+)
+def test_mail_sender_fails_over_on_socket_errors(error):
+    original_postfix_server = config.POSTFIX_SERVERS
+    config.POSTFIX_SERVERS = ["first", "second"]
+    config.NOT_SEND_EMAIL = False
+    mail_sender._randomize_smtp_hosts = False
+    try:
+        with mock.patch.object(
+            mail_sender, "_MailSender__send_to_server", side_effect=[error, True]
+        ) as send_to_server:
+            assert mail_sender.send(create_dummy_send_request(), 0)
+        assert [c.args[0] for c in send_to_server.call_args_list] == [
+            "first",
+            "second",
+        ]
+    finally:
+        config.POSTFIX_SERVERS = original_postfix_server
+        config.NOT_SEND_EMAIL = True
+
+
+def test_mail_sender_stores_unsent_on_socket_errors(s3_storage):
+    original_postfix_server = config.POSTFIX_SERVERS
+    config.POSTFIX_SERVERS = ["first"]
+    config.NOT_SEND_EMAIL = False
+    try:
+        with mock.patch.object(
+            mail_sender,
+            "_MailSender__send_to_server",
+            side_effect=ConnectionResetError(),
+        ):
+            assert not mail_sender.send(create_dummy_send_request(), 0)
+        assert len(get_unsent_email_jobs()) == 1
     finally:
         config.POSTFIX_SERVERS = original_postfix_server
         config.NOT_SEND_EMAIL = True

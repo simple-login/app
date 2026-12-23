@@ -16,7 +16,12 @@ from app.models import (
     ApiKey,
 )
 from tests.api.utils import get_new_user_and_api_key
-from tests.utils import login, random_domain
+from tests.utils import (
+    fix_rate_limit_after_request,
+    login,
+    random_domain,
+    random_email,
+)
 
 
 def test_get_aliases_error_without_pagination(flask_client):
@@ -767,3 +772,24 @@ def test_cannot_create_alias_with_admin_disabled_mailbox_via_api(flask_client):
     else:
         # Alias creation was blocked
         assert r.status_code >= 400
+
+
+def test_create_contact_route_rate_limited(flask_client, monkeypatch):
+    config.DISABLE_RATE_LIMIT = False
+    monkeypatch.setattr(config, "CONTACT_CREATION_LIMIT", "3/day")
+    user, api_key = get_new_user_and_api_key()
+    alias = Alias.create_new_random(user)
+    Session.commit()
+
+    def create():
+        r = flask_client.post(
+            url_for("api.create_contact_route", alias_id=alias.id),
+            headers={"Authentication": api_key.code},
+            json={"contact": random_email()},
+        )
+        fix_rate_limit_after_request()
+        return r
+
+    for _ in range(3):
+        assert create().status_code != 429
+    assert create().status_code == 429

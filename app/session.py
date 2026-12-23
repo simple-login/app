@@ -21,6 +21,9 @@ from werkzeug.datastructures import CallbackDict
 
 SESSION_PREFIX = "session"
 
+# Probes must not depend on Redis nor create a session on every call
+SESSIONLESS_PATH_PREFIX = "/health"
+
 SUDO_TIME_KEY = "sudo_time"
 # Id of the user the sudo mode was granted to. Sudo mode is only valid for that
 # user, so a session cannot be used to approve a sensitive action performed as
@@ -62,7 +65,7 @@ class RedisSessionStore(SessionInterface):
     def extract_and_validate_session_id(
         cls, app: flask.Flask, request: flask.Request
     ) -> Optional[str]:
-        unverified_session_Id = request.cookies.get(app.session_cookie_name)
+        unverified_session_Id = request.cookies.get(app.config["SESSION_COOKIE_NAME"])
         if not unverified_session_Id:
             return None
         signer = cls._get_signer(app)
@@ -123,6 +126,10 @@ class RedisSessionStore(SessionInterface):
     def save_session(
         self, app: flask.Flask, session: ServerSession, response: flask.Response
     ):
+        if flask.has_request_context() and flask.request.path.startswith(
+            SESSIONLESS_PATH_PREFIX
+        ):
+            return
         domain = self.get_cookie_domain(app)
         path = self.get_cookie_path(app)
         httponly = self.get_cookie_httponly(app)
@@ -140,11 +147,14 @@ class RedisSessionStore(SessionInterface):
             value=val,
             time=ttl,
         )
-        signed_session_id = self._get_signer(app).sign(
-            itsdangerous.want_bytes(session.session_id)
+        # Werkzeug >= 2.3 only accepts str cookie values
+        signed_session_id = (
+            self._get_signer(app)
+            .sign(itsdangerous.want_bytes(session.session_id))
+            .decode()
         )
         response.set_cookie(
-            app.session_cookie_name,
+            self.get_cookie_name(app),
             signed_session_id,
             expires=expires,
             httponly=httponly,

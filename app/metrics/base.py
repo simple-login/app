@@ -49,6 +49,22 @@ class MetricsBackend(Protocol):
 
 
 @runtime_checkable
+class GaugeRecorder(Protocol):
+    """Optional capability: recording a value where the last one wins.
+
+    :meth:`MetricsBackend.record_metric` has distribution semantics (every value
+    is kept, e.g. in a histogram). A level such as "seconds until a key expires"
+    is meaningless that way, so backends able to express a gauge implement this
+    protocol. :func:`app.metrics.set_gauge` falls back to ``record_metric`` for
+    the others.
+    """
+
+    def set_gauge(self, name: str, value: float) -> None:
+        """Set the gauge ``name`` to ``value``."""
+        ...
+
+
+@runtime_checkable
 class Tracer(Protocol):
     """Optional capability: running a function as a traced unit of work.
 
