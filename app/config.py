@@ -128,7 +128,8 @@ SENTRY_TRACE_RATE = float(os.environ.get("SENTRY_TRACE_RATE", "0.001"))
 SENTRY_FRONT_END_DSN = os.environ.get("SENTRY_FRONT_END_DSN") or SENTRY_DSN
 
 # Email related settings
-NOT_SEND_EMAIL = "NOT_SEND_EMAIL" in os.environ
+# An empty flag historically suppressed delivery; only an unset flag defaults to sending.
+NOT_SEND_EMAIL = get_env_bool("NOT_SEND_EMAIL", default="NOT_SEND_EMAIL" in os.environ)
 EMAIL_DOMAIN = os.environ["EMAIL_DOMAIN"].lower()
 SUPPORT_EMAIL = os.environ["SUPPORT_EMAIL"]
 SUPPORT_NAME = os.environ.get("SUPPORT_NAME", "Son from SimpleLogin")
