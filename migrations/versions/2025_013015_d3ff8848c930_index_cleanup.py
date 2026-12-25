@@ -56,7 +56,7 @@ def upgrade():
             postgresql_using="gin",
         )
         op.drop_index("ix_users_activated", table_name="users")
-        op.drop_index("ix_mailbox_user_id", table_name="users")
+        op.drop_index("ix_mailbox_user_id", table_name="mailbox")
 
 
 def downgrade():
@@ -88,4 +88,4 @@ def downgrade():
         op.create_index(
             "ix_alias_hibp_alias_id", "alias_hibp", ["alias_id"], unique=False
         )
-        op.create_index("ix_mailbox_user_id", "users", ["user_id"], unique=False)
+        op.create_index("ix_mailbox_user_id", "mailbox", ["user_id"], unique=False)

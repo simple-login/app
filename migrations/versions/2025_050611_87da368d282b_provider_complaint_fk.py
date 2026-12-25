@@ -25,5 +25,5 @@ def upgrade():
 
 def downgrade():
     with op.get_context().autocommit_block():
-        op.drop_constraint(None, 'provider_complaint', type_='foreignkey')
+        op.drop_constraint('provider_complaint_user_id_fkey', 'provider_complaint', type_='foreignkey')
         op.create_foreign_key('provider_complaint_user_id_fkey', 'provider_complaint', 'users', ['user_id'], ['id'])

@@ -90,6 +90,9 @@ dependencies = [
 ]
 
 [tool.pytest.ini_options]
+# tests/test_migrations.py is async (alembic-gauntlet); auto mode runs it without markers
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
 # SQLAlchemy warnings flag real problems (uncacheable statements, cartesian
 # products, deprecated APIs that will be removed): fail the tests on them
 filterwarnings = [
@@ -150,6 +153,7 @@ find-links = [
 
 [dependency-groups]
 dev = [
+  "alembic-gauntlet[asyncio] ~= 0.5.0",
   "pytest ~= 9.2.0",
   "pytest-cov ~= 7.1.0",
   "pre-commit ~= 4.1.0",
