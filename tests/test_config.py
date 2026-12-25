@@ -6,6 +6,31 @@ from app import config
 from app.config import sl_getenv
 
 
+@pytest.mark.parametrize(
+    "value, suppressed",
+    [
+        (None, False),
+        ("false", False),
+        ("0", False),
+        ("true", True),
+        ("1", True),
+        ("", True),
+    ],
+)
+def test_not_send_email(monkeypatch, tmp_path, value, suppressed):
+    try:
+        with monkeypatch.context() as env:
+            # Don't let tests/test.env restore NOT_SEND_EMAIL when testing unset.
+            env.setenv("CONFIG", str(tmp_path / "empty.env"))
+            if value is None:
+                env.delenv("NOT_SEND_EMAIL", raising=False)
+            else:
+                env.setenv("NOT_SEND_EMAIL", value)
+            assert importlib.reload(config).NOT_SEND_EMAIL is suppressed
+    finally:
+        importlib.reload(config)
+
+
 def test_session_pickle_fallback_enabled_by_default(monkeypatch):
     monkeypatch.delenv("SESSION_PICKLE_FALLBACK", raising=False)
     assert config.SESSION_PICKLE_FALLBACK is True
