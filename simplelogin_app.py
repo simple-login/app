@@ -52,7 +52,6 @@ from app.oauth.base import oauth_bp
 from app.onboarding.base import onboarding_bp
 from app.payments.paddle import setup_paddle_callback
 from app.phone.base import phone_bp
-from app.prometheus_export import METRICS_PATH, setup_prometheus
 from app.readiness import setup_readiness
 from app.redis_services import initialize_redis_services, redis_storage_options
 from app.request_utils import generate_request_id
@@ -254,7 +253,7 @@ def set_index_page(app):
             and not request.path.startswith("/git")
             and not request.path.startswith("/favicon.ico")
             and not request.path.startswith("/health")
-            and not request.path.startswith(METRICS_PATH)
+            and not request.path.startswith(constants.METRICS_PATH)
         ):
             start_time = g.start_time or time.time()
             LOG.d(
@@ -502,7 +501,9 @@ def create_simplelogin_app():
 
     setup_readiness(app)
 
-    # Registers /metrics when Prometheus is enabled
-    setup_prometheus(app)
+    if "prometheus" in config.METRICS_BACKENDS:
+        from app.prometheus_export import setup_prometheus
+
+        setup_prometheus(app)
 
     return app

@@ -50,12 +50,16 @@ if "prometheus" in _app_config.METRICS_BACKENDS:
         _app_config.PROMETHEUS_MULTIPROC_DIR = _owned_multiproc_dir
     _os.environ["PROMETHEUS_MULTIPROC_DIR"] = _app_config.PROMETHEUS_MULTIPROC_DIR
 
-try:
-    from app.prometheus_export import (
-        mark_worker_dead,
-        populate_multiproc_dir,
-    )
-except ImportError:  # pragma: no cover - gunicorn must start even if app fails
+if "prometheus" in _app_config.METRICS_BACKENDS:
+    try:
+        from app.prometheus_export import (
+            mark_worker_dead,
+            populate_multiproc_dir,
+        )
+    except ImportError:  # pragma: no cover - gunicorn must start even if app fails
+        mark_worker_dead = None  # type: ignore[assignment]
+        populate_multiproc_dir = None  # type: ignore[assignment]
+else:
     mark_worker_dead = None  # type: ignore[assignment]
     populate_multiproc_dir = None  # type: ignore[assignment]
 

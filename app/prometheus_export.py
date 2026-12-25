@@ -26,12 +26,11 @@ import hmac
 import os
 
 from app import config
+from app.constants import METRICS_PATH
 from app.log import LOG
 
 from flask import Blueprint, Flask, Response
 from prometheus_client import CollectorRegistry, multiprocess
-
-METRICS_PATH = "/metrics"
 
 _AUTHORIZATION_HEADER = "Authorization"
 _BEARER_PREFIX = "Bearer "
