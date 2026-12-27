@@ -52,6 +52,9 @@ def test_blocked_contact_behaviour(behaviour: BlockBehaviourEnum, expected_statu
     result = MailHandler()._handle(envelope, msg)
 
     assert result == expected_status
+    if behaviour == BlockBehaviourEnum.return_5xx:
+        # Enhanced status code 5.1.1: bad destination mailbox address
+        assert result.startswith("550 5.1.1 ")
 
 
 @pytest.mark.parametrize(
@@ -82,6 +85,9 @@ def test_disabled_alias_behaviour(behaviour: BlockBehaviourEnum, expected_status
     result = MailHandler()._handle(envelope, msg)
 
     assert result == expected_status
+    if behaviour == BlockBehaviourEnum.return_5xx:
+        # Enhanced status code 5.1.1: bad destination mailbox address
+        assert result.startswith("550 5.1.1 ")
 
 
 def test_admin_disabled_mailbox_behaviour():

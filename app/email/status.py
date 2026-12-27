@@ -37,7 +37,7 @@ E407 = "421 SL E407 Retry later"
 
 # region 5** errors
 E501 = "550 SL E501"
-E502 = "550 SL E502 Email not exist"
+E502 = "550 5.1.1 SL E502 Email not exist"
 E503 = "550 SL E503"
 E504 = "550 SL E504 Account disabled"
 E505 = "550 SL E505"
