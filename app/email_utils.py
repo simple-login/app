@@ -48,7 +48,7 @@ from app.mailbox_email_match import (
     users_matching_email,
 )
 from app.mail_sender import sl_sendmail
-from app.message_utils import message_to_bytes
+from app.message_utils import message_to_bytes, message_format_base64_parts
 from app.models import (
     Mailbox,
     User,
@@ -524,6 +524,10 @@ def add_dkim_signature(msg: Message, email_domain: str):
         LOG.d("DKIM signature will be added by rspamd")
         msg[headers.SL_WANT_SIGNING] = "yes"
         return
+
+    # sl_sendmail() reformats the base64 parts, which changes the body.
+    # Do it before signing, otherwise the signature doesn't match the sent email
+    message_format_base64_parts(msg)
 
     for dkim_headers in headers.DKIM_HEADERS:
         try:

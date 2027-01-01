@@ -9,6 +9,7 @@ from email.utils import formataddr
 from unittest.mock import patch
 
 import arrow
+import dkim
 import pytest
 
 from app import config
@@ -50,8 +51,11 @@ from app.email_utils import (
     get_noreply_email,
     get_noreply_domain,
     sl_formataddr,
+    add_dkim_signature,
 )
 from app.email_validation import is_valid_email, normalize_reply_email
+from app.mail_sender import mail_sender, sl_sendmail
+from app.message_utils import message_to_bytes
 from app.models import (
     CustomDomain,
     Alias,
@@ -1208,3 +1212,35 @@ def test_get_noreply_domain_partner_user(flask_client):
     with patch.object(config, "PARTNER_NOREPLY_EMAIL", "partner-noreply@partner.lan"):
         domain = get_noreply_domain(user)
         assert domain == "partner.lan"
+
+
+def _verify_dkim(raw_msg: bytes) -> bool:
+    with open(os.path.join(ROOT_DIR, "local_data/dkim.pub.key")) as f:
+        public_key = "".join(f.read().splitlines()[1:-1])
+    record = f"v=DKIM1; k=rsa; p={public_key}".encode()
+    return dkim.verify(raw_msg, dnsfunc=lambda *args, **kwargs: record)
+
+
+@pytest.mark.parametrize("line_length", [60, 76])
+@pytest.mark.parametrize("multipart", [False, True])
+@mail_sender.store_emails_test_decorator
+def test_dkim_signature_is_valid_for_sent_base64_message(multipart, line_length):
+    text = MIMEText("Grüße aus Zürich. " * 20, "plain", "utf-8")
+    body = "".join(text.get_payload().split())
+    lines = [body[i : i + line_length] for i in range(0, len(body), line_length)]
+    text.set_payload("\n".join(lines) + "\n")
+    if multipart:
+        msg = MIMEMultipart("alternative")
+        msg.attach(text)
+        msg.attach(MIMEText("<p>Grüße aus Zürich.</p>", "html", "utf-8"))
+    else:
+        msg = text
+    msg[headers.FROM] = "alias@sl.lan"
+    msg[headers.TO] = "contact@example.com"
+    msg[headers.SUBJECT] = "subject"
+
+    add_dkim_signature(msg, "sl.lan")
+    sl_sendmail("alias@sl.lan", "contact@example.com", msg)
+
+    sent_msg = mail_sender.get_stored_emails()[0].msg
+    assert _verify_dkim(message_to_bytes(sent_msg))
